@@ -1,4 +1,4 @@
-import { ChangeEvent } from "react";
+import { ChangeEvent, useId } from "react";
 
 interface InputFieldProps {
   label: string;
@@ -6,6 +6,7 @@ interface InputFieldProps {
   value: string;
   onChange: (e: ChangeEvent<HTMLTextAreaElement>) => void;
   placeholder: string;
+  rows?: number;
 }
 
 export const TextAreaField: React.FC<InputFieldProps> = ({
@@ -14,19 +15,25 @@ export const TextAreaField: React.FC<InputFieldProps> = ({
   value,
   onChange,
   placeholder,
-}) => (
-  <div className="flex flex-col space-y-1">
-    <label htmlFor={name} className="text-sm font-medium text-gray-700">
-      {label}
-    </label>
-    <textarea
-      id={name}
-      name={name}
-      value={value}
-      onChange={onChange}
-      rows={6}
-      placeholder={placeholder}
-      className="p-3 border border-gray-300 rounded-lg focus:ring-primary focus:border-primary transition duration-150 ease-in-out bg-white/70 shadow-sm"
-    />
-  </div>
-);
+  rows = 5,
+}) => {
+  const generatedId = useId();
+  const textareaId = name || generatedId;
+
+  return (
+    <div className="flex flex-col space-y-1.5">
+      <label htmlFor={textareaId} className="text-sm font-medium text-foreground">
+        {label}
+      </label>
+      <textarea
+        id={textareaId}
+        name={name}
+        value={value}
+        onChange={onChange}
+        rows={rows}
+        placeholder={placeholder}
+        className="p-3 text-sm text-foreground border border-input rounded-lg focus:outline-none focus:ring-2 focus:ring-ring/30 focus:border-primary transition-colors bg-card"
+      />
+    </div>
+  );
+};

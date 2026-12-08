@@ -19,8 +19,8 @@ export const RecentEventsCard = () => {
   });
 
   return (
-    <div className="flex min-h-[20rem] flex-col rounded-2xl border border-border bg-card p-5 shadow-sm sm:p-6">
-      <h2 className="mb-4 flex items-center text-lg font-semibold text-foreground">
+    <div className="flex min-h-[18rem] flex-col rounded-xl border border-border bg-card p-5 sm:p-6">
+      <h2 className="mb-4 flex items-center text-base sm:text-lg font-semibold text-foreground">
         <Activity className="mr-2 h-5 w-5 text-primary" aria-hidden="true" />
         Recent system activity
       </h2>
@@ -36,7 +36,11 @@ export const RecentEventsCard = () => {
             ))}
           </li>
         )}
-        {isError && <li className="rounded-lg border border-red-200 bg-red-50 p-3 text-sm text-red-700">Failed to load activity logs.</li>}
+        {isError && (
+          <li className="rounded-lg border border-red-200 bg-red-50 p-3 text-sm text-red-700">
+            Failed to load activity logs.
+          </li>
+        )}
         {!isLoading && !isError && (data?.length ?? 0) === 0 && (
           <li className="flex flex-1 items-center justify-center rounded-xl border border-dashed border-border bg-muted/30 p-6 text-center text-sm text-muted-foreground">
             No recent activity yet.
@@ -44,7 +48,9 @@ export const RecentEventsCard = () => {
         )}
         {data?.map((event: any) => (
           <li key={event.id} className="border-b border-border pb-3 last:border-b-0">
-            <p className="text-sm font-semibold text-foreground">{String(event.action || "Activity").replace(/_/g, " ")}</p>
+            <p className="text-sm font-semibold text-foreground">
+              {String(event.action || "Activity").replace(/_/g, " ")}
+            </p>
             <p className="my-0.5 text-xs text-muted-foreground">
               {event?.model ? `Model "${event.model}"${event.record_id ? ` (record ${event.record_id})` : ""}` : "System event"}
             </p>

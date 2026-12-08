@@ -20,11 +20,11 @@ interface StatCardProps {
   loading?: boolean;
 }
 
-const tones: Record<Tone, { border: string; iconBg: string; icon: string }> = {
-  brand: { border: "border-l-primary", iconBg: "bg-brand-100", icon: "text-primary" },
-  amber: { border: "border-l-amber-600", iconBg: "bg-amber-100", icon: "text-amber-700" },
-  green: { border: "border-l-green-600", iconBg: "bg-green-100", icon: "text-green-700" },
-  rose: { border: "border-l-rose-600", iconBg: "bg-rose-100", icon: "text-rose-700" },
+const tones: Record<Tone, { iconBg: string; icon: string }> = {
+  brand: { iconBg: "bg-primary/10", icon: "text-primary" },
+  amber: { iconBg: "bg-amber-100", icon: "text-amber-700" },
+  green: { iconBg: "bg-emerald-100", icon: "text-emerald-700" },
+  rose: { iconBg: "bg-rose-100", icon: "text-rose-700" },
 };
 
 const StatCard: React.FC<StatCardProps> = React.memo(({ title, value, icon, href, tone, loading }) => {
@@ -32,16 +32,20 @@ const StatCard: React.FC<StatCardProps> = React.memo(({ title, value, icon, href
   return (
     <Link
       href={href}
-      className={`group block rounded-2xl border border-border border-l-4 ${t.border} bg-card p-5 shadow-sm transition-shadow hover:shadow-md focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2`}
+      className="group block rounded-xl border border-border bg-card p-5 transition-colors hover:border-primary/40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
     >
       <div className="flex items-start gap-4">
-        <div className={`flex h-11 w-11 shrink-0 items-center justify-center rounded-xl ${t.iconBg} ${t.icon}`}>{icon}</div>
+        <div className={`flex h-11 w-11 shrink-0 items-center justify-center rounded-lg ${t.iconBg} ${t.icon}`}>
+          {icon}
+        </div>
         <div className="min-w-0 flex-1">
           <p className="text-sm font-medium text-muted-foreground">{title}</p>
           {loading ? (
             <div className="mt-2 h-8 w-20 animate-pulse rounded bg-muted" aria-hidden="true" />
           ) : (
-            <p className="mt-1 text-2xl font-bold tracking-tight text-foreground sm:text-3xl">{value.toLocaleString()}</p>
+            <p className="mt-1 text-2xl font-bold tracking-tight text-foreground sm:text-3xl tabular-nums">
+              {value.toLocaleString()}
+            </p>
           )}
         </div>
       </div>
@@ -59,8 +63,8 @@ const ActivityTrendCard = ({
 }) => {
   const max = Math.max(1, ...(points ?? []).map((point) => point.count));
   return (
-    <div className="flex min-h-[20rem] flex-col rounded-2xl border border-border bg-card p-5 shadow-sm sm:p-6">
-      <h2 className="mb-4 flex items-center text-lg font-semibold text-foreground">
+    <div className="flex min-h-[18rem] flex-col rounded-xl border border-border bg-card p-5 sm:p-6">
+      <h2 className="mb-4 flex items-center text-base sm:text-lg font-semibold text-foreground">
         <BarChart3 className="mr-2 h-5 w-5 text-primary" aria-hidden="true" />
         7-day activity trend
       </h2>
@@ -73,14 +77,19 @@ const ActivityTrendCard = ({
       ) : (points?.length ?? 0) > 0 ? (
         <ul className="flex flex-1 items-end gap-2" aria-label="Messages per day">
           {points?.map((point) => (
-            <li key={point.date} className="flex flex-1 flex-col items-center gap-2">
-              <div className="flex h-40 w-full items-end" title={`${point.count} messages`}>
+            <li key={point.date} className="flex flex-1 flex-col items-center gap-1.5 min-w-0">
+              <span className="text-[11px] font-medium text-muted-foreground tabular-nums">
+                {point.count}
+              </span>
+              <div className="flex h-36 w-full items-end" title={`${point.count} messages on ${point.date}`}>
                 <div
-                  className="w-full rounded-t bg-primary/70 transition-[height] duration-300"
+                  className="w-full rounded-t bg-primary/75 transition-[height] duration-300"
                   style={{ height: `${Math.max(4, Math.round((point.count / max) * 100))}%` }}
                 />
               </div>
-              <span className="text-[10px] text-muted-foreground">{point.date.slice(5)}</span>
+              <span className="text-[11px] text-muted-foreground tabular-nums truncate max-w-full">
+                {point.date.slice(5)}
+              </span>
             </li>
           ))}
         </ul>
@@ -101,8 +110,8 @@ const TopMembersCard = ({
   loading?: boolean;
 }) => {
   return (
-    <section aria-label="Top members" className="rounded-2xl border border-border bg-card p-5 shadow-sm sm:p-6">
-      <h2 className="mb-4 flex items-center text-lg font-semibold text-foreground">
+    <section aria-label="Top members" className="rounded-xl border border-border bg-card p-5 sm:p-6">
+      <h2 className="mb-4 flex items-center text-base sm:text-lg font-semibold text-foreground">
         <Trophy className="mr-2 h-5 w-5 text-amber-600" aria-hidden="true" />
         Top active members
       </h2>
@@ -116,19 +125,21 @@ const TopMembersCard = ({
         <ol className="space-y-3">
           {members?.map((member, index) => (
             <li key={member.id} className="flex items-center gap-3">
-              <span className="w-5 text-sm font-semibold text-muted-foreground">{index + 1}</span>
+              <span className="w-5 text-sm font-semibold text-muted-foreground tabular-nums">{index + 1}</span>
               {member.avatarPath ? (
                 // eslint-disable-next-line @next/next/no-img-element
-                <img src={member.avatarPath} alt="" className="h-9 w-9 rounded-full object-cover" />
+                <img src={member.avatarPath} alt="" className="h-9 w-9 rounded-full object-cover shrink-0" />
               ) : (
-                <span className="flex h-9 w-9 items-center justify-center rounded-full bg-brand-100 text-xs font-semibold text-primary">
+                <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-primary/10 text-xs font-semibold text-primary">
                   {`${member.firstName.charAt(0)}${member.lastName.charAt(0)}`}
                 </span>
               )}
               <span className="min-w-0 flex-1 truncate text-sm font-medium text-foreground">
                 {[member.firstName, member.lastName].filter(Boolean).join(" ")}
               </span>
-              <span className="text-xs text-muted-foreground">{member.messageCount.toLocaleString()} messages</span>
+              <span className="text-xs text-muted-foreground tabular-nums shrink-0">
+                {member.messageCount.toLocaleString()} messages
+              </span>
             </li>
           ))}
         </ol>
@@ -165,10 +176,14 @@ export default function DashboardHome() {
   );
 
   return (
-    <div className="space-y-6 sm:space-y-8">
+    <div className="space-y-6">
       <header>
-        <h1 className="text-2xl font-bold tracking-tight text-foreground sm:text-3xl">Dashboard overview</h1>
-        <p className="mt-1 text-sm text-muted-foreground sm:text-base">A quick glance at key community metrics and recent activity.</p>
+        <h1 className="text-2xl font-bold tracking-tight text-foreground sm:text-3xl text-balance">
+          Dashboard overview
+        </h1>
+        <p className="mt-1 text-sm text-muted-foreground sm:text-base">
+          A quick glance at key community metrics and recent activity.
+        </p>
       </header>
 
       <section aria-label="Key metrics">
@@ -181,7 +196,7 @@ export default function DashboardHome() {
 
       <section
         aria-label="Activity and insights"
-        className={`grid grid-cols-1 gap-6 ${role === "admin" ? "xl:grid-cols-2" : ""}`}
+        className={`grid grid-cols-1 gap-5 ${role === "admin" ? "xl:grid-cols-2" : ""}`}
       >
         {role === "admin" && <RecentEventsCard />}
         <ActivityTrendCard points={trend} loading={trendLoading} />

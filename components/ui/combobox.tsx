@@ -6,6 +6,7 @@ import React, {
   useMemo,
   useCallback,
   useEffect,
+  useId,
 } from "react";
 import { Check, ChevronDown, X } from "lucide-react";
 
@@ -29,6 +30,7 @@ type ComboboxProps = {
 export const Combobox = React.memo(
   ({
     label,
+    id,
     options,
     value,
     onChange,
@@ -40,6 +42,9 @@ export const Combobox = React.memo(
     searchable = true,
     clearable = true,
   }: ComboboxProps) => {
+    const generatedId = useId();
+    const controlId = id || generatedId;
+    const listboxId = `${controlId}-listbox`;
     const [open, setOpen] = useState(false);
     const [search, setSearch] = useState("");
     const containerRef = useRef<HTMLDivElement>(null);
@@ -90,7 +95,7 @@ export const Combobox = React.memo(
     const handleKeyDown = useCallback(
       (e: React.KeyboardEvent) => {
         if (!open) {
-          if (e.key === "ArrowDown" || e.key === "Enter") {
+          if (e.key === "ArrowDown" || e.key === "Enter" || e.key === " ") {
             setOpen(true);
             e.preventDefault();
           }
@@ -139,22 +144,30 @@ export const Combobox = React.memo(
 
     return (
       <div className="flex flex-col w-full" ref={containerRef}>
-        <label className="text-sm font-medium text-gray-700 mb-1">
-          {label} {required && <span className="text-red-500">*</span>}
+        <label htmlFor={controlId} className="text-sm font-medium text-foreground mb-1.5">
+          {label} {required && <span className="text-red-500" aria-hidden="true">*</span>}
         </label>
         <div className="relative">
           <div
-            className={`flex items-center border rounded-md px-3 py-2 cursor-pointer min-h-[42px] transition-colors
-              ${error ? "border-red-500" : "border-gray-300"}
-              ${disabled ? "bg-gray-100 cursor-not-allowed" : "bg-white hover:border-gray-400"}
+            id={!searchable || !open ? controlId : undefined}
+            role="combobox"
+            aria-expanded={open}
+            aria-controls={listboxId}
+            aria-haspopup="listbox"
+            tabIndex={disabled || (searchable && open) ? -1 : 0}
+            onKeyDown={handleKeyDown}
+            className={`flex items-center border rounded-lg px-3 py-2 cursor-pointer min-h-[44px] sm:min-h-[40px] transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/30
+              ${error ? "border-red-500" : "border-input"}
+              ${disabled ? "bg-muted cursor-not-allowed text-muted-foreground" : "bg-card hover:border-foreground/30"}
             `}
             onClick={handleContainerClick}
           >
             {searchable && open ? (
               <input
+                id={controlId}
                 ref={inputRef}
                 type="text"
-                className="flex-1 outline-none bg-transparent text-sm min-w-0"
+                className="flex-1 outline-none bg-transparent text-sm text-foreground min-w-0"
                 value={search}
                 onChange={(e) => setSearch(e.target.value)}
                 onKeyDown={handleKeyDown}
@@ -164,7 +177,7 @@ export const Combobox = React.memo(
             ) : (
               <span
                 className={`flex-1 text-sm truncate ${
-                  selected ? "text-gray-900" : "text-gray-400"
+                  selected ? "text-foreground" : "text-muted-foreground"
                 }`}
               >
                 {selected ? selected.name : placeholder || `Select ${label}`}
@@ -176,14 +189,16 @@ export const Combobox = React.memo(
                 <button
                   type="button"
                   onClick={handleClear}
-                  className="p-0.5 rounded hover:bg-gray-200"
+                  aria-label={`Clear ${label}`}
+                  className="p-1.5 rounded-md hover:bg-muted text-muted-foreground"
                 >
-                  <X size={14} className="text-gray-400" />
+                  <X size={14} aria-hidden="true" />
                 </button>
               )}
               <ChevronDown
                 size={16}
-                className={`text-gray-400 transition-transform ${
+                aria-hidden="true"
+                className={`text-muted-foreground transition-transform ${
                   open ? "rotate-180" : ""
                 }`}
               />
@@ -192,34 +207,39 @@ export const Combobox = React.memo(
 
           {open && !disabled && (
             <div
+              id={listboxId}
+              role="listbox"
               ref={listRef}
-              className="absolute z-50 mt-1 w-full max-h-60 overflow-auto rounded-lg border bg-white shadow-lg"
+              className="absolute z-50 mt-1 w-full max-h-60 overflow-auto rounded-lg border border-border bg-card shadow-lg"
               onKeyDown={handleKeyDown}
             >
               {filtered.length === 0 ? (
-                <div className="px-3 py-6 text-sm text-gray-400 text-center">
+                <div className="px-3 py-6 text-sm text-muted-foreground text-center">
                   No results found
                 </div>
               ) : (
                 filtered.map((opt, idx) => (
-                  <div
+                  <button
                     key={opt.id}
-                    className={`flex items-center gap-2 px-3 py-2 text-sm cursor-pointer transition-colors
+                    type="button"
+                    role="option"
+                    aria-selected={value === opt.id}
+                    className={`w-full text-left flex items-center gap-2 px-3 py-2.5 sm:py-2 text-sm cursor-pointer transition-colors
                       ${
                         idx === highlightIdx
                           ? "bg-primary/10 text-primary"
-                          : "hover:bg-gray-100"
+                          : "hover:bg-accent"
                       }
-                      ${value === opt.id ? "font-medium" : ""}
+                      ${value === opt.id ? "font-medium text-primary" : "text-foreground"}
                     `}
                     onClick={() => selectOption(opt)}
                     onMouseEnter={() => setHighlightIdx(idx)}
                   >
                     <span className="flex-1 truncate">{opt.name}</span>
                     {value === opt.id && (
-                      <Check size={14} className="text-primary shrink-0" />
+                      <Check size={14} className="text-primary shrink-0" aria-hidden="true" />
                     )}
-                  </div>
+                  </button>
                 ))
               )}
             </div>
@@ -227,15 +247,15 @@ export const Combobox = React.memo(
         </div>
         {helperText && (
           <p
-            className={`text-xs mt-1 ${
-              error ? "text-red-500" : "text-gray-500"
+            className={`text-xs mt-1.5 ${
+              error ? "text-red-600" : "text-muted-foreground"
             }`}
           >
             {helperText}
           </p>
         )}
         {error && (
-          <p className="text-xs mt-1 text-red-500">{error}</p>
+          <p className="text-xs mt-1.5 text-red-600">{error}</p>
         )}
       </div>
     );

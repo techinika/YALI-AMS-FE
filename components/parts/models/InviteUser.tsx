@@ -1,10 +1,9 @@
-// InviteUserModal.tsx
 "use client";
 import { inviteMember } from "@/lib/data/members-admin";
 import { toastError, toastSuccess } from "@/lib/toast";
-import React, { useState } from "react";
+import React, { useEffect, useState } from "react";
 import { createPortal } from "react-dom";
-import { MdClose, MdEmail, MdPerson, MdSend } from "react-icons/md";
+import { Loader2, Mail, Send, User, X } from "lucide-react";
 
 interface InviteUserModalProps {
   isOpen: boolean;
@@ -22,11 +21,25 @@ const InviteUserModal: React.FC<InviteUserModalProps> = ({
   const [error, setError] = useState("");
   const [isSubmitting, setIsSubmitting] = useState(false);
 
+  useEffect(() => {
+    if (!isOpen) return;
+    const handler = (e: KeyboardEvent) => {
+      if (e.key === "Escape" && !isSubmitting) onClose();
+    };
+    const prevOverflow = document.body.style.overflow;
+    document.body.style.overflow = "hidden";
+    window.addEventListener("keydown", handler);
+    return () => {
+      document.body.style.overflow = prevOverflow;
+      window.removeEventListener("keydown", handler);
+    };
+  }, [isOpen, isSubmitting, onClose]);
+
   if (!isOpen || typeof document === "undefined") {
     return null;
   }
 
-  const validateEmail = (email: string) => /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email);
+  const validateEmail = (value: string) => /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(value);
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -55,8 +68,8 @@ const InviteUserModal: React.FC<InviteUserModalProps> = ({
       setEmail("");
       refetchUsers();
       onClose();
-    } catch (error) {
-      const message = error instanceof Error ? error.message : "Failed to send the invitation.";
+    } catch (err) {
+      const message = err instanceof Error ? err.message : "Failed to send the invitation.";
       setError(message);
       toastError(message);
     } finally {
@@ -66,105 +79,100 @@ const InviteUserModal: React.FC<InviteUserModalProps> = ({
 
   return createPortal(
     <div
-      className="fixed inset-0 z-[110] flex items-center justify-center bg-black/50 p-4"
-      onClick={onClose}
+      className="fixed inset-0 z-[110] flex items-end sm:items-center justify-center bg-black/50 p-0 sm:p-4"
+      role="dialog"
+      aria-modal="true"
+      aria-labelledby="invite-member-title"
+      onClick={() => !isSubmitting && onClose()}
     >
       <div
-        className="bg-white rounded-2xl shadow-2xl w-full max-w-md p-6 relative transform scale-100 transition-transform duration-300"
+        className="bg-card border border-border rounded-t-2xl sm:rounded-2xl shadow-xl w-full sm:max-w-md max-h-[90dvh] flex flex-col"
         onClick={(e) => e.stopPropagation()}
       >
-        <div className="flex justify-between items-center border-b pb-3 mb-4">
-          <h2 className="text-xl font-bold text-gray-800">Invite New Member</h2>
+        <div className="flex justify-between items-center border-b border-border px-5 sm:px-6 py-4">
+          <h2 id="invite-member-title" className="text-lg font-bold text-foreground">
+            Invite New Member
+          </h2>
           <button
+            type="button"
             onClick={onClose}
-            className="text-gray-400 hover:text-gray-600 transition-colors"
+            disabled={isSubmitting}
+            className="inline-flex h-11 w-11 items-center justify-center rounded-lg text-muted-foreground hover:bg-accent hover:text-foreground transition-colors"
             aria-label="Close modal"
           >
-            <MdClose className="w-6 h-6" />
+            <X className="w-5 h-5" aria-hidden="true" />
           </button>
         </div>
 
-        <p className="text-sm text-gray-500 mb-4">
-          Enter the first name and email of the member you wish to invite to the
-          system.
-        </p>
+        <form onSubmit={handleSubmit} className="overflow-y-auto px-5 sm:px-6 py-5 space-y-4">
+          <p className="text-sm text-muted-foreground">
+            Enter the first name and email of the member you wish to invite to the system.
+          </p>
 
-        <form onSubmit={handleSubmit}>
-          <div className="mb-4">
-            <label htmlFor="invite-name" className="sr-only">
+          <div>
+            <label htmlFor="invite-name" className="block text-sm font-medium text-foreground mb-1.5">
               First Name
             </label>
             <div className="relative">
-              <MdPerson className="absolute left-3 top-1/2 transform -translate-y-1/2 w-5 h-5 text-gray-400" />
+              <User className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-muted-foreground" aria-hidden="true" />
               <input
                 id="invite-name"
                 type="text"
-                placeholder="Full Name"
+                placeholder="First or full name"
                 value={name}
                 onChange={(e) => setName(e.target.value)}
-                className="w-full pl-10 pr-4 py-2 border border-gray-300 rounded-lg focus:ring-primary focus:border-primary"
-                disabled={isSubmitting || isSubmitting}
+                className="w-full min-h-[44px] pl-10 pr-4 py-2 text-sm border border-input bg-background rounded-lg focus:outline-none focus:ring-2 focus:ring-ring/30 focus:border-primary"
+                disabled={isSubmitting}
               />
             </div>
           </div>
 
-          <div className="mb-4">
-            <label htmlFor="invite-email" className="sr-only">
+          <div>
+            <label htmlFor="invite-email" className="block text-sm font-medium text-foreground mb-1.5">
               Email Address
             </label>
             <div className="relative">
-              <MdEmail className="absolute left-3 top-1/2 transform -translate-y-1/2 w-5 h-5 text-gray-400" />
+              <Mail className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-muted-foreground" aria-hidden="true" />
               <input
                 id="invite-email"
                 type="email"
-                placeholder="Email Address"
+                placeholder="member@example.org"
                 value={email}
                 onChange={(e) => setEmail(e.target.value)}
-                className="w-full pl-10 pr-4 py-2 border border-gray-300 rounded-lg focus:ring-primary focus:border-primary"
-                disabled={isSubmitting || isSubmitting}
+                className="w-full min-h-[44px] pl-10 pr-4 py-2 text-sm border border-input bg-background rounded-lg focus:outline-none focus:ring-2 focus:ring-ring/30 focus:border-primary"
+                disabled={isSubmitting}
               />
             </div>
           </div>
 
           {error && (
-            <p className="text-red-600 text-sm mb-4 bg-red-50 p-2 rounded-lg border border-red-200">
+            <p className="text-red-700 text-sm bg-red-50 p-3 rounded-lg border border-red-200">
               {error}
             </p>
           )}
 
-          <div className="flex justify-end pt-2">
+          <div className="flex flex-col-reverse sm:flex-row sm:justify-end gap-2.5 pt-2">
+            <button
+              type="button"
+              onClick={onClose}
+              disabled={isSubmitting}
+              className="min-h-[44px] px-4 py-2 text-sm font-semibold rounded-lg border border-border bg-card text-foreground hover:bg-accent transition-colors"
+            >
+              Cancel
+            </button>
             <button
               type="submit"
-              className="flex items-center bg-primary text-white font-semibold py-2 px-4 rounded-lg shadow-md hover:bg-primary/80 transition-colors disabled:bg-gray-400 disabled:cursor-not-allowed"
-              disabled={isSubmitting || isSubmitting}
+              className="inline-flex items-center justify-center gap-2 min-h-[44px] bg-primary text-primary-foreground font-semibold py-2 px-5 rounded-lg hover:bg-primary/90 transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
+              disabled={isSubmitting}
             >
-              {isSubmitting || isSubmitting ? (
+              {isSubmitting ? (
                 <>
-                  <svg
-                    className="animate-spin -ml-1 mr-3 h-5 w-5 text-white"
-                    xmlns="http://www.w3.org/2000/svg"
-                    fill="none"
-                    viewBox="0 0 24 24"
-                  >
-                    <circle
-                      className="opacity-25"
-                      cx="12"
-                      cy="12"
-                      r="10"
-                      stroke="currentColor"
-                      strokeWidth="4"
-                    ></circle>
-                    <path
-                      className="opacity-75"
-                      fill="currentColor"
-                      d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z"
-                    ></path>
-                  </svg>
+                  <Loader2 className="w-4 h-4 animate-spin" aria-hidden="true" />
                   Sending...
                 </>
               ) : (
                 <>
-                  <MdSend className="w-5 h-5 mr-2" />
+                  <Send className="w-4 h-4" aria-hidden="true" />
                   Send Invitation
                 </>
               )}

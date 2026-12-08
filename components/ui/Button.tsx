@@ -4,18 +4,19 @@ import React from "react";
 import { cva, type VariantProps } from "class-variance-authority";
 
 const buttonVariants = cva(
-  "inline-flex items-center justify-center font-semibold rounded-lg shadow-md transition duration-200 focus:outline-none focus:ring-2 focus:ring-primary focus:ring-opacity-50 disabled:bg-gray-400 disabled:cursor-not-allowed",
+  "inline-flex items-center justify-center gap-2 font-semibold rounded-lg transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer",
   {
     variants: {
       variant: {
-        primary: "bg-primary text-white hover:bg-primary/90",
-        danger: "bg-red-600 text-white hover:bg-red-700",
-        ghost: "bg-transparent text-gray-700 hover:bg-gray-100",
+        primary: "bg-primary text-primary-foreground hover:bg-primary/90 shadow-xs",
+        danger: "bg-destructive text-white hover:bg-destructive/90 shadow-xs",
+        ghost: "bg-transparent text-foreground hover:bg-accent hover:text-accent-foreground",
+        outline: "border border-border bg-card text-foreground hover:bg-accent",
       },
       size: {
-        sm: "px-3 py-1.5 text-sm",
-        md: "px-4 py-2 text-sm",
-        lg: "px-6 py-3 text-base",
+        sm: "min-h-[38px] px-3 py-1.5 text-sm",
+        md: "min-h-[44px] sm:min-h-[40px] px-4 py-2 text-sm",
+        lg: "min-h-[48px] px-6 py-3 text-base",
       },
     },
     defaultVariants: {
@@ -32,15 +33,16 @@ export interface ButtonProps
 }
 
 const Button = React.forwardRef<HTMLButtonElement, ButtonProps>(
-  ({ className, variant, size, icon: Icon, children, disabled, ...props }, ref) => {
+  ({ className, variant, size, icon: Icon, children, disabled, type = "button", ...props }, ref) => {
     return (
       <button
         ref={ref}
+        type={type}
         className={buttonVariants({ variant, size, className })}
         disabled={disabled}
         {...props}
       >
-        {Icon && <Icon className="w-5 h-5 mr-2" />}
+        {Icon && <Icon className="w-4 h-4 shrink-0" aria-hidden="true" />}
         {children}
       </button>
     );

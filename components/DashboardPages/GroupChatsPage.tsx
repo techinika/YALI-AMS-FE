@@ -4,15 +4,17 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import dayjs from "dayjs";
 import {
+  ChevronLeft,
   Hash,
   Info,
+  Loader2,
   MessageCircle,
   MessageSquare,
   Plus,
   Search,
+  Send,
   UserPlus,
   Users,
-  X,
 } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { PageHeader } from "../parts/PageHeader";
@@ -195,7 +197,7 @@ export const GroupChatsPage = () => {
   };
 
   return (
-    <div className="mx-auto flex max-w-7xl flex-col gap-4">
+    <div className="flex flex-col gap-4">
       <PageHeader
         title="Group chats"
         description="Join communities and collaborate with like-minded members."
@@ -206,18 +208,20 @@ export const GroupChatsPage = () => {
         disabled={false}
       />
 
-      <div className="flex min-h-[75vh] flex-col overflow-hidden rounded-2xl border border-border bg-card shadow-sm lg:flex-row">
+      <div className="flex h-[calc(100dvh-13.5rem)] min-h-[460px] md:h-[75vh] flex-col overflow-hidden rounded-xl border border-border bg-card md:flex-row">
         <aside
           aria-label="Groups"
-          className={`w-full shrink-0 flex-col border-b border-border lg:flex lg:w-80 lg:border-b-0 lg:border-r ${activeId ? "hidden md:flex" : "flex"}`}
+          className={`w-full shrink-0 flex-col border-b border-border md:flex md:w-80 md:border-b-0 md:border-r ${
+            activeId ? "hidden" : "flex flex-1 md:flex-initial"
+          }`}
         >
-          <div className="border-b border-border p-4">
+          <div className="border-b border-border p-3.5 sm:p-4">
             <div className="mb-3 flex items-center justify-between">
-              <h2 className="text-lg font-semibold text-foreground">Communities</h2>
+              <h2 className="text-base font-semibold text-foreground">Communities</h2>
               <button
                 type="button"
                 onClick={() => setShowCreate(true)}
-                className="rounded-lg bg-brand-100 p-2 text-primary transition hover:bg-brand-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                className="inline-flex h-10 w-10 items-center justify-center rounded-lg bg-primary/10 text-primary transition hover:bg-primary/20 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                 aria-label="Create group"
               >
                 <Plus className="h-5 w-5" aria-hidden="true" />
@@ -231,15 +235,15 @@ export const GroupChatsPage = () => {
                 onChange={(e) => setSearch(e.target.value)}
                 placeholder="Explore groups..."
                 aria-label="Search groups"
-                className="w-full rounded-xl border border-input bg-background py-2 pl-10 pr-3 text-sm text-foreground focus:border-primary focus:outline-none focus:ring-2 focus:ring-ring"
+                className="w-full min-h-[42px] rounded-lg border border-input bg-background py-2 pl-9 pr-3 text-sm text-foreground focus:border-primary focus:outline-none focus:ring-2 focus:ring-ring/30"
               />
             </div>
           </div>
 
-          <ul className="flex-1 overflow-y-auto p-2">
+          <ul className="flex-1 overflow-y-auto divide-y divide-border/60 p-1.5">
             {isLoading && <li className="p-4 text-center text-sm text-muted-foreground">Loading groups...</li>}
             {!isLoading && groups.length === 0 && (
-              <li className="p-6 text-center text-sm italic text-muted-foreground">No groups yet. Create one to get started.</li>
+              <li className="p-6 text-center text-sm text-muted-foreground">No groups yet. Create one to get started.</li>
             )}
             {groups.map((group) => {
               const active = group.id === activeId;
@@ -250,20 +254,22 @@ export const GroupChatsPage = () => {
                     type="button"
                     onClick={() => openGroup(group)}
                     aria-current={active ? "true" : undefined}
-                    className={`flex w-full items-center gap-3 rounded-xl border-l-4 p-3 text-left transition ${
-                      active ? "border-l-primary bg-brand-50" : "border-l-transparent hover:bg-accent"
+                    className={`flex min-h-[60px] w-full items-center gap-3 rounded-lg px-3 py-2.5 text-left transition ${
+                      active ? "bg-primary/10" : "hover:bg-accent"
                     }`}
                   >
-                    <span className={`flex h-10 w-10 shrink-0 items-center justify-center rounded-lg ${active ? "bg-primary text-primary-foreground" : "bg-muted text-muted-foreground"}`}>
-                      <Hash className="h-5 w-5" aria-hidden="true" />
+                    <span className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-lg ${active ? "bg-primary text-primary-foreground" : "bg-muted text-muted-foreground"}`}>
+                      <Hash className="h-4 w-4" aria-hidden="true" />
                     </span>
                     <span className="min-w-0 flex-1">
-                      <span className="block truncate text-sm font-bold text-foreground">{group.name}</span>
-                      <span className="block truncate text-[11px] text-muted-foreground">
+                      <span className={`block truncate text-sm font-semibold ${active ? "text-primary" : "text-foreground"}`}>
+                        {group.name}
+                      </span>
+                      <span className="block truncate text-xs text-muted-foreground tabular-nums">
                         {group.member_count} members · {group.last_message?.content ?? "No messages"}
                       </span>
                       {status !== "approved" && (
-                        <span className="mt-1 inline-block rounded-full bg-amber-100 px-2 py-0.5 text-[10px] font-semibold text-amber-800">
+                        <span className="mt-0.5 block text-[11px] font-medium text-amber-700">
                           {status ? statusLabel[status] ?? status : "Not joined"}
                         </span>
                       )}
@@ -275,49 +281,58 @@ export const GroupChatsPage = () => {
           </ul>
         </aside>
 
-        <main aria-label="Group messages" className={`min-w-0 flex-1 flex-col ${activeId ? "flex" : "hidden md:flex"}`}>
+        <section
+          aria-label="Group messages"
+          className={`min-w-0 flex-1 flex-col ${activeId ? "flex" : "hidden md:flex"}`}
+        >
           {activeGroup ? (
             <>
-              <header className="flex shrink-0 items-center justify-between gap-3 border-b border-border p-4">
-                <div className="flex min-w-0 items-center gap-3">
+              <header className="flex shrink-0 items-center justify-between gap-2 border-b border-border px-3.5 py-3 sm:px-4">
+                <div className="flex min-w-0 items-center gap-2">
                   <button
                     type="button"
                     onClick={() => setActiveId(null)}
-                    className="rounded-md p-1 text-primary transition hover:bg-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring md:hidden"
+                    className="inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-lg text-primary transition hover:bg-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring md:hidden"
                     aria-label="Back to groups"
                   >
-                    <X className="h-5 w-5" aria-hidden="true" />
+                    <ChevronLeft className="h-5 w-5" aria-hidden="true" />
                   </button>
                   <div className="min-w-0">
-                    <h2 className="truncate text-lg font-bold text-foreground">{activeGroup.name}</h2>
-                    <p className="flex items-center gap-2 text-xs text-muted-foreground">
+                    <h2 className="truncate text-base sm:text-lg font-bold text-foreground">{activeGroup.name}</h2>
+                    <p className="flex items-center gap-1.5 text-xs text-muted-foreground tabular-nums">
                       <Users className="h-3.5 w-3.5" aria-hidden="true" />
                       {activeGroup.member_count} members
                     </p>
                   </div>
                 </div>
-                {activeGroup.my_role === "admin" && (
-                  <button
-                    type="button"
-                    onClick={() => setShowManage(true)}
-                    className="rounded-lg p-2 text-muted-foreground transition hover:bg-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-                    aria-label="Manage members"
-                  >
-                    <UserPlus className="h-5 w-5" aria-hidden="true" />
-                  </button>
-                )}
-                {activeGroup.description && (
-                  <span className="hidden rounded-lg p-2 text-muted-foreground sm:block" title={activeGroup.description}>
-                    <Info className="h-5 w-5" aria-hidden="true" />
-                  </span>
-                )}
+                <div className="flex items-center gap-1">
+                  {activeGroup.my_role === "admin" && (
+                    <button
+                      type="button"
+                      onClick={() => setShowManage(true)}
+                      className="inline-flex h-10 w-10 items-center justify-center rounded-lg text-muted-foreground transition hover:bg-accent hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                      aria-label="Manage members"
+                    >
+                      <UserPlus className="h-5 w-5" aria-hidden="true" />
+                    </button>
+                  )}
+                  {activeGroup.description && (
+                    <span className="hidden rounded-lg p-2 text-muted-foreground sm:inline-flex" title={activeGroup.description}>
+                      <Info className="h-5 w-5" aria-hidden="true" />
+                    </span>
+                  )}
+                </div>
               </header>
 
-              <div className="flex-1 space-y-5 overflow-y-auto bg-muted/30 p-4 sm:p-6">
-                {loadingMessages && <p className="py-10 text-center text-sm text-muted-foreground">Loading messages...</p>}
+              <div className="flex-1 space-y-4 overflow-y-auto bg-muted/25 p-3.5 sm:p-5">
+                {loadingMessages && (
+                  <p className="flex items-center justify-center gap-2 py-10 text-sm text-muted-foreground">
+                    <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" /> Loading messages...
+                  </p>
+                )}
                 {!loadingMessages && messages.length === 0 && (
-                  <div className="flex h-full flex-col items-center justify-center gap-3 p-10 text-center text-muted-foreground">
-                    <MessageSquare className="h-10 w-10 text-primary/40" aria-hidden="true" />
+                  <div className="flex h-full flex-col items-center justify-center gap-2.5 p-8 text-center text-muted-foreground">
+                    <MessageSquare className="h-9 w-9 text-primary/40" aria-hidden="true" />
                     <p className="text-sm">{canChat ? "No messages yet. Start the conversation." : "You cannot post in this group yet."}</p>
                   </div>
                 )}
@@ -327,11 +342,21 @@ export const GroupChatsPage = () => {
                     return (
                       <article key={message.id} className={`flex ${mine ? "justify-end" : "justify-start"}`}>
                         <div className={`max-w-[85%] sm:max-w-[70%] ${mine ? "text-right" : ""}`}>
-                          {!mine && <p className="mb-1 ml-1 text-[10px] font-bold uppercase tracking-wider text-muted-foreground">{memberName(message.sender)}</p>}
-                          <p className={`inline-block whitespace-pre-wrap break-words rounded-2xl px-4 py-2 text-left text-sm shadow-sm ${mine ? "rounded-tr-none bg-primary text-primary-foreground" : "rounded-tl-none border border-border bg-card text-foreground"}`}>
+                          {!mine && (
+                            <p className="mb-1 ml-1 text-[11px] font-semibold text-primary">
+                              {memberName(message.sender)}
+                            </p>
+                          )}
+                          <p
+                            className={`inline-block whitespace-pre-wrap break-words rounded-2xl px-3.5 py-2 text-left text-sm ${
+                              mine
+                                ? "rounded-tr-sm bg-primary text-primary-foreground"
+                                : "rounded-tl-sm border border-border bg-card text-foreground"
+                            }`}
+                          >
                             {message.content}
                           </p>
-                          <p className="mt-1 text-[10px] text-muted-foreground">
+                          <p className="mt-1 text-[11px] text-muted-foreground tabular-nums">
                             <time dateTime={message.created_at}>{dayjs(message.created_at).format("HH:mm")}</time>
                           </p>
                         </div>
@@ -341,7 +366,7 @@ export const GroupChatsPage = () => {
                 <div ref={endRef} />
               </div>
 
-              <form onSubmit={handleSubmit} className="flex shrink-0 items-center gap-3 border-t border-border p-4">
+              <form onSubmit={handleSubmit} className="flex shrink-0 items-center gap-2.5 border-t border-border bg-card p-3 sm:p-4">
                 <label htmlFor="group-draft" className="sr-only">Message</label>
                 <input
                   id="group-draft"
@@ -349,26 +374,26 @@ export const GroupChatsPage = () => {
                   onChange={(e) => setDraft(e.target.value)}
                   disabled={!canChat}
                   placeholder={canChat ? `Message ${activeGroup.name}...` : "You are not a member of this group"}
-                  className="flex-1 rounded-xl border border-input bg-background p-3 text-sm text-foreground focus:border-primary focus:outline-none focus:ring-2 focus:ring-ring disabled:cursor-not-allowed disabled:opacity-60"
+                  className="flex-1 min-h-[44px] rounded-xl border border-input bg-background px-3.5 py-2 text-sm text-foreground focus:border-primary focus:outline-none focus:ring-2 focus:ring-ring/30 disabled:cursor-not-allowed disabled:opacity-60"
                 />
                 <button
                   type="submit"
                   disabled={!draft.trim() || send.isPending || !canChat}
-                  className="rounded-xl bg-primary p-3 text-primary-foreground shadow-sm transition hover:bg-brand-800 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 disabled:cursor-not-allowed disabled:opacity-50"
+                  className="inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-primary text-primary-foreground transition hover:bg-primary/90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 disabled:cursor-not-allowed disabled:opacity-50"
                   aria-label="Send message"
                 >
-                  <MessageSquare className="h-5 w-5" aria-hidden="true" />
+                  {send.isPending ? <Loader2 className="h-5 w-5 animate-spin" aria-hidden="true" /> : <Send className="h-5 w-5" aria-hidden="true" />}
                 </button>
               </form>
             </>
           ) : (
-            <div className="flex flex-1 flex-col items-center justify-center gap-3 bg-muted/20 p-12 text-center">
+            <div className="flex flex-1 flex-col items-center justify-center gap-2.5 bg-muted/20 p-10 text-center">
               <MessageSquare className="h-10 w-10 text-primary/40" aria-hidden="true" />
               <h2 className="text-lg font-semibold text-foreground">Select a group</h2>
               <p className="max-w-sm text-sm text-muted-foreground">Pick a community on the left, request to join a new one, or create your own.</p>
             </div>
           )}
-        </main>
+        </section>
       </div>
 
       {showCreate && (
@@ -388,7 +413,7 @@ export const GroupChatsPage = () => {
             pendingGroup.my_status === "admin_rejected" ||
             pendingGroup.my_status === "member_left") && (
             <>
-              <h3 className="text-lg font-bold text-foreground">Join {pendingGroup.name}</h3>
+              <h3 className="text-base font-bold text-foreground">Join {pendingGroup.name}</h3>
               <p className="mt-2 text-sm text-muted-foreground">
                 {pendingGroup.my_status === null
                   ? "You are not a member yet. Send a request and a group admin will review it."
@@ -398,7 +423,7 @@ export const GroupChatsPage = () => {
                 type="button"
                 onClick={() => requestJoin.mutate(pendingGroup.id)}
                 disabled={requestJoin.isPending}
-                className="mt-5 rounded-xl bg-primary px-5 py-2 text-sm font-semibold text-primary-foreground transition hover:bg-brand-800 disabled:opacity-60"
+                className="mt-5 min-h-[44px] w-full sm:w-auto rounded-lg bg-primary px-5 py-2 text-sm font-semibold text-primary-foreground transition hover:bg-primary/90 disabled:opacity-60"
               >
                 {requestJoin.isPending ? "Sending..." : "Request to join"}
               </button>
@@ -407,31 +432,31 @@ export const GroupChatsPage = () => {
 
           {pendingGroup.my_status === "admin_approval_pending" && (
             <>
-              <h3 className="text-lg font-bold text-foreground">Approval pending</h3>
+              <h3 className="text-base font-bold text-foreground">Approval pending</h3>
               <p className="mt-2 text-sm text-muted-foreground">Your request to join <strong>{pendingGroup.name}</strong> is waiting for an admin.</p>
             </>
           )}
 
           {pendingGroup.my_status === "member_joining_pending" && (
             <>
-              <h3 className="text-lg font-bold text-foreground">Group invitation</h3>
+              <h3 className="text-base font-bold text-foreground">Group invitation</h3>
               <p className="mt-2 text-sm text-muted-foreground">You have been invited to join <strong>{pendingGroup.name}</strong>.</p>
-              <div className="mt-5 flex gap-3">
-                <button
-                  type="button"
-                  onClick={() => respond.mutate({ conversationId: pendingGroup.id, accept: true })}
-                  disabled={respond.isPending}
-                  className="rounded-xl bg-primary px-5 py-2 text-sm font-semibold text-primary-foreground transition hover:bg-brand-800 disabled:opacity-60"
-                >
-                  Accept
-                </button>
+              <div className="mt-5 flex flex-col-reverse sm:flex-row gap-2.5">
                 <button
                   type="button"
                   onClick={() => respond.mutate({ conversationId: pendingGroup.id, accept: false })}
                   disabled={respond.isPending}
-                  className="rounded-xl border-2 border-primary px-5 py-2 text-sm font-semibold text-primary transition hover:bg-accent disabled:opacity-60"
+                  className="min-h-[44px] rounded-lg border border-border px-5 py-2 text-sm font-semibold text-foreground transition hover:bg-accent disabled:opacity-60"
                 >
                   Decline
+                </button>
+                <button
+                  type="button"
+                  onClick={() => respond.mutate({ conversationId: pendingGroup.id, accept: true })}
+                  disabled={respond.isPending}
+                  className="min-h-[44px] rounded-lg bg-primary px-5 py-2 text-sm font-semibold text-primary-foreground transition hover:bg-primary/90 disabled:opacity-60"
+                >
+                  Accept
                 </button>
               </div>
             </>
@@ -442,26 +467,26 @@ export const GroupChatsPage = () => {
       {showManage && activeGroup && (
         <Modal onClose={() => setShowManage(false)} title="Manage members">
           <section aria-labelledby="join-requests">
-            <h3 id="join-requests" className="text-sm font-semibold text-muted-foreground">
+            <h3 id="join-requests" className="text-sm font-semibold text-muted-foreground tabular-nums">
               Join requests ({joinRequests.length})
             </h3>
-            {joinRequests.length === 0 && <p className="mt-2 text-sm italic text-muted-foreground">No pending requests.</p>}
+            {joinRequests.length === 0 && <p className="mt-2 text-sm text-muted-foreground">No pending requests.</p>}
             <ul className="mt-2 space-y-2">
               {joinRequests.map((member) => (
-                <li key={member.user_id} className="flex items-center justify-between gap-2 rounded-lg border border-border p-2">
+                <li key={member.user_id} className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-border p-3">
                   <span className="text-sm font-medium text-foreground">{memberName(member.profile)}</span>
                   <span className="flex gap-2">
                     <button
                       type="button"
                       onClick={() => review.mutate({ userId: member.user_id, approve: true })}
-                      className="rounded-full bg-green-600 px-3 py-1 text-xs font-semibold text-white transition hover:bg-green-700"
+                      className="min-h-[38px] rounded-lg bg-emerald-600 px-3 py-1.5 text-xs font-semibold text-white transition hover:bg-emerald-700"
                     >
                       Approve
                     </button>
                     <button
                       type="button"
                       onClick={() => review.mutate({ userId: member.user_id, approve: false })}
-                      className="rounded-full bg-red-600 px-3 py-1 text-xs font-semibold text-white transition hover:bg-red-700"
+                      className="min-h-[38px] rounded-lg bg-red-600 px-3 py-1.5 text-xs font-semibold text-white transition hover:bg-red-700"
                     >
                       Reject
                     </button>
@@ -481,21 +506,21 @@ export const GroupChatsPage = () => {
                 onChange={(e) => setInviteSearch(e.target.value)}
                 placeholder="Search members by name..."
                 aria-label="Search members to invite"
-                className="w-full rounded-lg border border-input bg-background py-2 pl-10 pr-3 text-sm text-foreground focus:border-primary focus:outline-none focus:ring-2 focus:ring-ring"
+                className="w-full min-h-[42px] rounded-lg border border-input bg-background py-2 pl-9 pr-3 text-sm text-foreground focus:border-primary focus:outline-none focus:ring-2 focus:ring-ring/30"
               />
             </div>
             <ul className="mt-2 max-h-56 space-y-2 overflow-y-auto">
-              {inviteCandidates.length === 0 && <li className="text-sm italic text-muted-foreground">No members found.</li>}
+              {inviteCandidates.length === 0 && <li className="py-2 text-sm text-muted-foreground">No members found.</li>}
               {inviteCandidates.map((member) => (
-                <li key={member.id} className="flex items-center justify-between gap-2 rounded-lg border border-border p-2">
-                  <span className="text-sm text-foreground">{memberName(member as GroupMember["profile"])}</span>
+                <li key={member.id} className="flex items-center justify-between gap-2 rounded-lg border border-border p-3">
+                  <span className="text-sm text-foreground truncate">{memberName(member as GroupMember["profile"])}</span>
                   <button
                     type="button"
                     onClick={() => invite.mutate(member.id)}
                     disabled={memberIds.has(member.id) || invite.isPending}
-                    className="rounded-full border border-primary px-3 py-1 text-xs font-semibold text-primary transition hover:bg-primary hover:text-primary-foreground disabled:cursor-not-allowed disabled:opacity-50"
+                    className="min-h-[38px] shrink-0 rounded-lg border border-primary px-3 py-1.5 text-xs font-semibold text-primary transition hover:bg-primary hover:text-primary-foreground disabled:cursor-not-allowed disabled:opacity-50"
                   >
-                    {memberIds.has(member.id) ? "Already a member" : "Invite"}
+                    {memberIds.has(member.id) ? "Member" : "Invite"}
                   </button>
                 </li>
               ))}

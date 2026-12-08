@@ -16,7 +16,7 @@ export const NoOrg = ({
   const { user } = useCurrentUser();
   const [orgLinkModalOpen, setOrgLinkModalOpen] = useState(false);
   return (
-    <div className="flex flex-col items-center justify-center text-center p-8 border border-dashed border-gray-300 rounded-xl bg-gray-50">
+    <div className="flex flex-col items-center justify-center text-center p-8 border border-dashed border-border rounded-xl bg-muted/30">
       {orgLinkModalOpen && (
         <OrganizationLinkModal
           closeModal={() => setOrgLinkModalOpen(false)}
@@ -24,20 +24,20 @@ export const NoOrg = ({
           userId={targetId}
         />
       )}
-      <Building2 className="w-12 h-12 text-gray-400 mb-4" />
-      <h3 className="text-lg font-semibold text-gray-700">
+      <Building2 className="w-10 h-10 text-muted-foreground mb-3" aria-hidden="true" />
+      <h3 className="text-base font-semibold text-foreground">
         No organizations yet
       </h3>
-      <p className="text-sm text-gray-500 mt-1 mb-4 max-w-sm">
-        You haven’t added or been linked to any organization. Click button below
-        to create or add an organization so it appears here.
+      <p className="text-sm text-muted-foreground mt-1 mb-4 max-w-sm">
+        You haven&apos;t added or been linked to any organization yet. Link one below so it appears here.
       </p>
       {targetId === user?.id && (
         <button
+          type="button"
           onClick={() => setOrgLinkModalOpen(true)}
-          className="inline-flex items-center gap-2 px-4 py-2 rounded-lg bg-primary text-white text-sm font-medium hover:bg-primary/90 transition cursor-pointer"
+          className="inline-flex items-center gap-2 min-h-[44px] px-4 py-2 rounded-lg bg-primary text-primary-foreground text-sm font-semibold hover:bg-primary/90 transition cursor-pointer"
         >
-          <PlusCircle className="w-4 h-4" />
+          <PlusCircle className="w-4 h-4" aria-hidden="true" />
           Add or Link an Organization
         </button>
       )}
@@ -59,18 +59,18 @@ export const ShowOrganizationOnProfile = ({
   }
 
   return (
-    <div className="space-y-10">
+    <div className="space-y-5">
       {orgs.map((org, index) => (
         <div
-          key={org?.id}
-          className="p-6 rounded-xl border border-gray-200 bg-white shadow-sm"
+          key={org?.id ?? index}
+          className="p-5 rounded-xl border border-border bg-card"
         >
-          <div className="flex items-center justify-between mb-6">
-            <h3 className="text-base font-semibold text-gray-800">
+          <div className="flex items-center justify-between mb-4 pb-3 border-b border-border/60">
+            <h3 className="text-base font-semibold text-foreground">
               Organization {index + 1}
             </h3>
             {org?.relation && (
-              <span className="text-xs px-2 py-1 rounded-full bg-gray-100 text-gray-600 capitalize">
+              <span className="text-xs font-medium text-muted-foreground capitalize">
                 {org.relation}
               </span>
             )}
@@ -78,16 +78,16 @@ export const ShowOrganizationOnProfile = ({
 
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-x-6 gap-y-4">
             <div className="flex flex-col">
-              <label className="text-sm font-semibold text-gray-500 mb-1">
-                Company Name:
-              </label>
+              <span className="text-xs font-semibold text-muted-foreground mb-1">
+                Company Name
+              </span>
               <DisplayField text={org?.name} />
             </div>
 
             <div className="flex flex-col">
-              <label className="text-sm font-semibold text-gray-500 mb-1">
-                Company Sectors:
-              </label>
+              <span className="text-xs font-semibold text-muted-foreground mb-1">
+                Company Sectors
+              </span>
               <DisplayField
                 text={(org?.workingSectors ?? [])
                   .map((v: any) => v?.name)
@@ -96,39 +96,39 @@ export const ShowOrganizationOnProfile = ({
             </div>
 
             <div className="flex flex-col">
-              <label className="text-sm font-semibold text-gray-500 mb-1">
-                Your Position:
-              </label>
+              <span className="text-xs font-semibold text-muted-foreground mb-1">
+                Your Position
+              </span>
               <DisplayField text={org?.position} />
             </div>
 
             <div className="flex flex-col">
-              <label className="text-sm font-semibold text-gray-500 mb-1">
-                Website:
-              </label>
+              <span className="text-xs font-semibold text-muted-foreground mb-1">
+                Website
+              </span>
               <DisplayField text={org?.website} />
             </div>
 
             <div className="flex flex-col">
-              <label className="text-sm font-semibold text-gray-500 mb-1">
-                Country:
-              </label>
+              <span className="text-xs font-semibold text-muted-foreground mb-1">
+                Country
+              </span>
               <DisplayField text={org?.country?.name} />
             </div>
 
             {org?.country?.id === "RW" && (
               <>
                 <div className="flex flex-col">
-                  <label className="text-sm font-semibold text-gray-500 mb-1">
-                    District:
-                  </label>
+                  <span className="text-xs font-semibold text-muted-foreground mb-1">
+                    District
+                  </span>
                   <DisplayField text={org?.district?.name} />
                 </div>
 
                 <div className="flex flex-col">
-                  <label className="text-sm font-semibold text-gray-500 mb-1">
-                    Sector:
-                  </label>
+                  <span className="text-xs font-semibold text-muted-foreground mb-1">
+                    Sector
+                  </span>
                   <DisplayField text={org?.sector?.name} />
                 </div>
               </>
@@ -136,9 +136,9 @@ export const ShowOrganizationOnProfile = ({
 
             {org?.country?.id !== "RW" && (
               <div className="flex flex-col">
-                <label className="text-sm font-semibold text-gray-500 mb-1">
-                  State:
-                </label>
+                <span className="text-xs font-semibold text-muted-foreground mb-1">
+                  State
+                </span>
                 <DisplayField text={org?.state?.name} />
               </div>
             )}

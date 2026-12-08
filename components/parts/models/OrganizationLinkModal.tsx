@@ -3,9 +3,9 @@
 import { ModalButton } from "@/components/ui/modal-button";
 import { toastError, toastSuccess } from "@/lib/toast";
 import { useRouter } from "next/navigation";
-import React, { useState } from "react";
+import React, { useEffect, useState } from "react";
 import { createPortal } from "react-dom";
-import { MdClose } from "react-icons/md";
+import { X } from "lucide-react";
 import LinkOrganization from "../update/LinkOrganization";
 import { associateUserToOrganization } from "@/lib/data/organizations";
 import { useQueryClient } from "@tanstack/react-query";
@@ -28,14 +28,26 @@ export default function OrganizationLinkModal({
 }: OrganizationLinkModalProps) {
   const router = useRouter();
   const queryClient = useQueryClient();
-  const initData = {
+  const [formData, setFormData] = useState({
     orgId: "",
     relation: "",
     position: "",
-  };
-  const [formData, setFormData] = useState(initData);
+  });
   const [saving, setSaving] = useState(false);
   const [query, setQuery] = useState("");
+
+  useEffect(() => {
+    const handler = (e: KeyboardEvent) => {
+      if (e.key === "Escape" && !saving) closeModal();
+    };
+    const prevOverflow = document.body.style.overflow;
+    document.body.style.overflow = "hidden";
+    window.addEventListener("keydown", handler);
+    return () => {
+      document.body.style.overflow = prevOverflow;
+      window.removeEventListener("keydown", handler);
+    };
+  }, [closeModal, saving]);
 
   const filtered = React.useMemo(() => {
     return organizations.filter((org) =>
@@ -63,52 +75,49 @@ export default function OrganizationLinkModal({
       await queryClient.invalidateQueries({ queryKey: ["organizations"] });
       router.refresh();
       closeModal();
-    } catch (error) {
-      console.log(error);
-      toastError("Failed to add/link an organization.");
+    } catch {
+      toastError("Failed to add or link the organization.");
     } finally {
       setSaving(false);
     }
   };
 
+  if (typeof document === "undefined") return null;
+
   return createPortal(
     <div
-      className="fixed inset-0 z-[110] flex items-center justify-center bg-black/50 p-4"
-      onClick={closeModal}
+      className="fixed inset-0 z-[110] flex items-end sm:items-center justify-center bg-black/50 p-0 sm:p-4"
+      role="dialog"
+      aria-modal="true"
+      aria-labelledby="link-org-title"
+      onClick={() => !saving && closeModal()}
     >
       <div
-        className="relative w-full max-w-5xl rounded-2xl bg-white shadow-2xl"
+        className="relative flex max-h-[90dvh] w-full sm:max-w-3xl flex-col overflow-hidden rounded-t-2xl sm:rounded-2xl border border-border bg-card shadow-xl"
         onClick={(e) => e.stopPropagation()}
       >
-        <button
-          onClick={closeModal}
-          className="absolute top-3 right-3 text-gray-400 hover:text-gray-600 p-1 rounded-full hover:bg-gray-100"
-        >
-          <MdClose className="w-6 h-6" />
-        </button>
-
-        <div className="px-6 pt-6 pb-4 border-b">
-          <h3 className="text-xl font-bold text-gray-900">Link Organization</h3>
-          <p className="text-sm text-gray-600 mt-1">
-            Search for an existing organization.
-          </p>
+        <div className="flex shrink-0 items-start justify-between px-5 sm:px-6 py-4 border-b border-border">
+          <div>
+            <h3 id="link-org-title" className="text-lg font-bold text-foreground">
+              Link Organization
+            </h3>
+            <p className="text-xs sm:text-sm text-muted-foreground mt-0.5">
+              Search for an existing organization and specify your role.
+            </p>
+          </div>
+          <button
+            type="button"
+            onClick={closeModal}
+            disabled={saving}
+            aria-label="Close modal"
+            className="inline-flex h-11 w-11 items-center justify-center text-muted-foreground hover:text-foreground rounded-lg hover:bg-accent"
+          >
+            <X className="w-5 h-5" aria-hidden="true" />
+          </button>
         </div>
 
-        <div className="px-6">
-          <div className="border-b border-gray-200">
-            <ul className="flex flex-wrap -mb-px text-sm font-medium text-center text-gray-500">
-              <li className="mr-2">
-                <button
-                  type="button"
-                  className={`inline-block p-4 border-b-2 rounded-t-lg transition-colors duration-200 ease-in-out text-primary border-primary font-semibold`}
-                >
-                  Link Organization
-                </button>
-              </li>
-            </ul>
-          </div>
-
-          <div className="mt-1 border border-gray-200 rounded-xl bg-gray-50 shadow-inner">
+        <div className="flex-1 overflow-y-auto px-5 sm:px-6 py-4">
+          <div className="border border-border rounded-xl bg-muted/30">
             <LinkOrganization
               filtered={filtered}
               formData={formData}
@@ -119,8 +128,8 @@ export default function OrganizationLinkModal({
           </div>
         </div>
 
-        <div className="flex justify-end gap-3 px-6 pb-6">
-          <ModalButton variant="cancel" onClick={closeModal}>
+        <div className="flex shrink-0 flex-col-reverse sm:flex-row sm:justify-end gap-2.5 border-t border-border px-5 sm:px-6 py-4">
+          <ModalButton variant="cancel" onClick={closeModal} disabled={saving}>
             Cancel
           </ModalButton>
 

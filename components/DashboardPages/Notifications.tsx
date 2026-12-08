@@ -4,7 +4,7 @@ import React, { useCallback, useEffect, useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
 import dayjs from "dayjs";
 import relativeTime from "dayjs/plugin/relativeTime";
-import { Bell, ArrowLeft, X, AlertTriangle, Settings, Clock } from "lucide-react";
+import { Bell, ArrowLeft, AlertTriangle, Settings, Clock, RefreshCw } from "lucide-react";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { PageHeader } from "../parts/PageHeader";
 import { NotificationSkeleton } from "../ui/skeleton";
@@ -25,12 +25,12 @@ type NotificationItem = {
 const NotificationIcon = ({ type }: { type?: string }) => {
   switch (type) {
     case "alert":
-      return <AlertTriangle className="w-5 h-5 text-red-500" />;
+      return <AlertTriangle className="w-5 h-5 text-red-500" aria-hidden="true" />;
     case "update":
-      return <Clock className="w-5 h-5 text-blue-500" />;
+      return <Clock className="w-5 h-5 text-primary" aria-hidden="true" />;
     case "system":
     default:
-      return <Bell className="w-5 h-5 text-gray-500" />;
+      return <Bell className="w-5 h-5 text-muted-foreground" aria-hidden="true" />;
   }
 };
 
@@ -39,7 +39,7 @@ function Notifications() {
   const router = useRouter();
   const qc = useQueryClient();
 
-  const { data, isLoading } = useQuery({
+  const { data, isLoading, isError, refetch } = useQuery({
     queryKey: ["notifications", "me"],
     queryFn: async () => {
       const { data, error } = await listMyNotifications();
@@ -68,15 +68,17 @@ function Notifications() {
 
   const handleOpenNotification = useCallback(
     async (id: string) => {
-      if (id === currentNotificationId) return;
       setCurrentNotificationId(id);
       const n = sortedNotifications.find((x) => x.id === id);
       if (n && !n.opened) openMutation.mutate(id);
     },
-    [currentNotificationId, sortedNotifications, openMutation]
+    [sortedNotifications, openMutation]
   );
 
+  // Only pre-select the first notification on desktop viewports so mobile opens on the Inbox list.
   useEffect(() => {
+    if (typeof window === "undefined") return;
+    if (!window.matchMedia("(min-width: 1024px)").matches) return;
     if (!currentNotificationId && sortedNotifications.length > 0 && !isLoading) {
       const firstUnread = sortedNotifications.find((n) => !n.opened);
       setCurrentNotificationId((firstUnread ?? sortedNotifications[0]).id);
@@ -84,78 +86,138 @@ function Notifications() {
   }, [sortedNotifications, currentNotificationId, isLoading]);
 
   return (
-    <div className="p-4 sm:p-8 bg-gray-50 min-h-screen font-sans">
-      <div className="container mx-auto">
-        <PageHeader
-          title="Notifications"
-          description="Access system messages, alerts, and updates related to your account."
-          actionTitle=""
-          onAction={() => {}}
-          Icon={Settings}
-          loading={false}
-          disabled={true}
-        />
+    <div className="flex flex-col gap-4">
+      <PageHeader
+        title="Notifications"
+        description="Access system messages, alerts, and updates related to your account."
+        actionTitle=""
+        onAction={() => {}}
+        Icon={Settings}
+        loading={false}
+        disabled={true}
+      />
 
-        <div className="flex flex-col lg:flex-row bg-white rounded-xl shadow-2xl overflow-hidden min-h-[70vh]">
-          <div className={`w-full lg:w-96 border-r border-gray-100 shrink-0 ${currentNotificationId ? "hidden lg:block" : "block"}`}>
-            <div className="sticky top-0 bg-blue-50/50 backdrop-blur-sm z-10 p-4 border-b border-blue-100">
-              <h2 className="text-xl font-bold text-primary">Messages</h2>
-            </div>
-            <div className="overflow-y-auto max-h-[calc(70vh-56px)]">
-              {isLoading && Array.from({ length: 5 }).map((_, i) => <NotificationSkeleton key={i} />)}
-              {!isLoading && sortedNotifications.length === 0 && (
-                <div className="p-8 text-center text-gray-500">
-                  <Bell className="w-8 h-8 mx-auto mb-3" />
-                  <p className="text-sm">No Notifications for Now! Check back later!</p>
-                </div>
-              )}
-              {!isLoading &&
-                sortedNotifications.map((noti) => (
-                  <div
+      <div className="flex flex-col lg:flex-row bg-card border border-border rounded-xl overflow-hidden min-h-[65vh]">
+        <aside
+          aria-label="Notification list"
+          className={`w-full lg:w-96 border-b lg:border-b-0 lg:border-r border-border shrink-0 ${
+            currentNotificationId ? "hidden lg:block" : "block"
+          }`}
+        >
+          <div className="sticky top-0 bg-muted/50 backdrop-blur-sm z-10 px-4 py-3.5 border-b border-border flex items-center justify-between">
+            <h2 className="text-base font-bold text-foreground">Inbox</h2>
+            <span className="text-xs font-medium text-muted-foreground tabular-nums">
+              {sortedNotifications.filter((n) => !n.opened).length} unread
+            </span>
+          </div>
+
+          <div className="overflow-y-auto max-h-[65vh] divide-y divide-border/60">
+            {isLoading && Array.from({ length: 5 }).map((_, i) => <NotificationSkeleton key={i} />)}
+
+            {isError && (
+              <div className="p-6 text-center space-y-3">
+                <p className="text-sm text-muted-foreground">Could not load notifications.</p>
+                <button
+                  type="button"
+                  onClick={() => refetch()}
+                  className="inline-flex items-center gap-2 min-h-[40px] px-4 py-2 text-xs font-semibold rounded-lg border border-border bg-card hover:bg-accent"
+                >
+                  <RefreshCw className="w-3.5 h-3.5" aria-hidden="true" />
+                  Retry
+                </button>
+              </div>
+            )}
+
+            {!isLoading && !isError && sortedNotifications.length === 0 && (
+              <div className="p-8 text-center text-muted-foreground">
+                <Bell className="w-8 h-8 mx-auto mb-3 opacity-60" aria-hidden="true" />
+                <p className="text-sm">No notifications right now. Check back later.</p>
+              </div>
+            )}
+
+            {!isLoading &&
+              !isError &&
+              sortedNotifications.map((noti) => {
+                const isSelected = noti.id === currentNotificationId;
+                return (
+                  <button
                     key={noti.id}
-                    className={`flex items-start p-4 cursor-pointer border-b transition-colors ${
-                      noti.id === currentNotificationId ? "bg-blue-50 border-blue-200" : noti.opened ? "hover:bg-gray-100 border-gray-50" : "hover:bg-blue-100/50 bg-white border-gray-50"
-                    }`}
+                    type="button"
                     onClick={() => handleOpenNotification(noti.id)}
+                    aria-current={isSelected ? "true" : undefined}
+                    className={`w-full text-left flex items-start gap-3.5 px-4 py-3.5 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring ${
+                      isSelected
+                        ? "bg-primary/10"
+                        : noti.opened
+                          ? "hover:bg-accent"
+                          : "bg-card hover:bg-accent"
+                    }`}
                   >
-                    <div className="flex-shrink-0 pt-1"><NotificationIcon type={noti.type} /></div>
-                    <div className="ml-4 min-w-0 grow">
-                      <div className="flex justify-between items-center mb-1">
-                        <p className={`font-semibold truncate ${!noti.opened ? "text-gray-800" : "text-gray-500"}`}>{noti.title}</p>
-                        {!noti.opened && <span className="w-2 h-2 bg-primary rounded-full shrink-0 ml-2" title="Unread"></span>}
+                    <div className="shrink-0 pt-0.5">
+                      <NotificationIcon type={noti.type} />
+                    </div>
+                    <div className="min-w-0 flex-1">
+                      <div className="flex justify-between items-center gap-2 mb-1">
+                        <p className={`text-sm truncate ${!noti.opened ? "font-semibold text-foreground" : "font-medium text-muted-foreground"}`}>
+                          {noti.title}
+                        </p>
+                        {!noti.opened && (
+                          <span className="w-2 h-2 bg-primary rounded-full shrink-0" aria-label="Unread" />
+                        )}
                       </div>
-                      <p className="text-xs text-gray-400">{dayjs(noti.created_at).fromNow()}</p>
+                      <p className="text-xs text-muted-foreground">{dayjs(noti.created_at).fromNow()}</p>
                     </div>
-                  </div>
-                ))}
-            </div>
+                  </button>
+                );
+              })}
           </div>
+        </aside>
 
-          <div className={`w-full lg:grow p-0 overflow-y-auto ${!currentNotificationId ? "hidden" : "block"}`}>
-            <div className="p-6">
-              <button onClick={() => setCurrentNotificationId(null)} className="lg:hidden flex items-center text-primary hover:text-primary/80 mb-4 font-medium transition">
-                <ArrowLeft className="w-4 h-4 mr-2" /> Back to Inbox
+        <section
+          aria-label="Notification detail"
+          className={`w-full lg:flex-1 overflow-y-auto ${!currentNotificationId ? "hidden lg:flex lg:items-center lg:justify-center" : "block"}`}
+        >
+          <div className="p-4 sm:p-6 w-full">
+            {currentNotificationId && (
+              <button
+                type="button"
+                onClick={() => setCurrentNotificationId(null)}
+                className="lg:hidden inline-flex items-center gap-2 min-h-[44px] text-sm text-primary hover:text-primary/80 mb-3 font-semibold transition"
+              >
+                <ArrowLeft className="w-4 h-4" aria-hidden="true" /> Back to Inbox
               </button>
-              {selectedNotification ? (
-                <div className="space-y-6">
-                  <div className="border-b pb-4">
-                    <div className="flex items-center justify-between">
-                      <h2 className="text-3xl font-extrabold text-gray-800">{selectedNotification.title}</h2>
-                      <X className="w-6 h-6 text-gray-400 hover:text-gray-600 cursor-pointer lg:hidden" onClick={() => setCurrentNotificationId(null)} />
-                    </div>
-                    <p className="text-sm text-gray-500 mt-2">{dayjs(selectedNotification.created_at).format("MMMM D, YYYY h:mm A")}</p>
-                  </div>
-                  <div className="prose max-w-none text-gray-700 whitespace-pre-wrap">{selectedNotification.message}</div>
-                  {selectedNotification.link && (
-                    <button onClick={() => router.push(selectedNotification.link!)} className="px-4 py-2 bg-primary text-white rounded-lg hover:bg-primary/90">Open</button>
-                  )}
+            )}
+
+            {selectedNotification ? (
+              <div className="space-y-5">
+                <div className="border-b border-border pb-4">
+                  <h2 className="text-xl sm:text-2xl font-bold text-foreground">
+                    {selectedNotification.title}
+                  </h2>
+                  <p className="text-xs sm:text-sm text-muted-foreground mt-1.5">
+                    {dayjs(selectedNotification.created_at).format("MMMM D, YYYY h:mm A")}
+                  </p>
                 </div>
-              ) : (
-                <div className="h-full flex items-center justify-center text-gray-400 p-10">Select a notification</div>
-              )}
-            </div>
+                <div className="text-sm sm:text-base leading-relaxed text-foreground whitespace-pre-wrap">
+                  {selectedNotification.message}
+                </div>
+                {selectedNotification.link && (
+                  <button
+                    type="button"
+                    onClick={() => router.push(selectedNotification.link!)}
+                    className="min-h-[44px] px-5 py-2 bg-primary text-primary-foreground text-sm font-semibold rounded-lg hover:bg-primary/90 transition-colors"
+                  >
+                    Open
+                  </button>
+                )}
+              </div>
+            ) : (
+              <div className="py-12 text-center text-sm text-muted-foreground">
+                Select a notification to read its message.
+              </div>
+            )}
           </div>
-        </div>
+        </section>
       </div>
     </div>
   );

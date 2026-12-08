@@ -57,7 +57,7 @@ export const InterestMatching = () => {
     setSelected((prev) => (prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id]));
 
   return (
-    <div className="mx-auto flex max-w-7xl flex-col gap-6 p-4 sm:p-8">
+    <div className="flex flex-col gap-6">
       <PageHeader
         title="Interest matching"
         description="Find members and groups that share your interests."
@@ -68,7 +68,7 @@ export const InterestMatching = () => {
         disabled={false}
       />
 
-      <section aria-labelledby="match-form" className="rounded-2xl border border-border bg-card p-5 shadow-sm sm:p-6">
+      <section aria-labelledby="match-form" className="rounded-xl border border-border bg-card p-5 sm:p-6">
         <h2 id="match-form" className="text-lg font-semibold text-foreground">
           What are you interested in?
         </h2>
@@ -87,8 +87,10 @@ export const InterestMatching = () => {
                   type="button"
                   onClick={() => toggle(interest.id)}
                   aria-pressed={active}
-                  className={`inline-flex items-center gap-2 rounded-full border px-3 py-1.5 text-xs font-semibold transition ${
-                    active ? "border-primary bg-brand-100 text-primary" : "border-border bg-background text-muted-foreground hover:bg-accent"
+                  className={`inline-flex min-h-[40px] items-center gap-2 rounded-lg border px-3.5 py-2 text-xs sm:text-sm font-medium transition cursor-pointer ${
+                    active
+                      ? "border-primary bg-primary/10 text-primary font-semibold"
+                      : "border-border bg-background text-foreground hover:bg-accent"
                   }`}
                 >
                   <span aria-hidden="true">{interest.icon}</span>
@@ -100,7 +102,7 @@ export const InterestMatching = () => {
         </fieldset>
 
         <div className="mt-5">
-          <label htmlFor="match-description" className="mb-1 block text-sm font-medium text-foreground">
+          <label htmlFor="match-description" className="mb-1.5 block text-sm font-medium text-foreground">
             What are you hoping to find? (optional)
           </label>
           <textarea
@@ -109,17 +111,17 @@ export const InterestMatching = () => {
             value={description}
             onChange={(e) => setDescription(e.target.value)}
             placeholder="e.g. Looking for co-founders working on clean energy in Kigali."
-            className="w-full resize-none rounded-xl border border-input bg-background p-3 text-sm text-foreground focus:border-primary focus:outline-none focus:ring-2 focus:ring-ring"
+            className="w-full resize-none rounded-lg border border-input bg-background p-3 text-sm text-foreground focus:border-primary focus:outline-none focus:ring-2 focus:ring-ring/30"
           />
         </div>
 
-        <div className="mt-4 flex items-center justify-between gap-3">
-          <p className="text-xs text-muted-foreground">{selectedLabels.length} selected</p>
+        <div className="mt-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          <p className="text-xs font-medium text-muted-foreground tabular-nums">{selectedLabels.length} selected</p>
           <button
             type="button"
             onClick={() => match.mutate()}
             disabled={match.isPending || (selected.length === 0 && description.trim().length < 8)}
-            className="inline-flex items-center gap-2 rounded-xl bg-primary px-5 py-2.5 text-sm font-semibold text-primary-foreground shadow-sm transition hover:bg-brand-800 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 disabled:cursor-not-allowed disabled:opacity-50"
+            className="inline-flex min-h-[44px] w-full sm:w-auto items-center justify-center gap-2 rounded-lg bg-primary px-5 py-2.5 text-sm font-semibold text-primary-foreground transition hover:bg-primary/90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 disabled:cursor-not-allowed disabled:opacity-50"
           >
             <Sparkles className="h-4 w-4" aria-hidden="true" />
             {match.isPending ? "Matching..." : "Find matches"}
@@ -127,7 +129,7 @@ export const InterestMatching = () => {
         </div>
 
         {match.data && (
-          <p className="mt-3 text-sm text-muted-foreground" role="status">
+          <p className="mt-3 text-sm text-muted-foreground tabular-nums" role="status">
             {match.data.summary} {matches.length} possible {matches.length === 1 ? "match" : "matches"}.
           </p>
         )}
@@ -140,30 +142,32 @@ export const InterestMatching = () => {
           </h2>
           <ul className="grid gap-4 sm:grid-cols-2 xl:grid-cols-3">
             {matches.map((entry) => (
-              <li key={entry.user.id} className="flex flex-col rounded-2xl border border-border bg-card p-4 shadow-sm">
+              <li key={entry.user.id} className="flex flex-col rounded-xl border border-border bg-card p-4">
                 <div className="flex items-center gap-3">
                   {entry.user.avatar_path ? (
                     // eslint-disable-next-line @next/next/no-img-element
-                    <img src={entry.user.avatar_path} alt="" className="h-11 w-11 rounded-full object-cover" />
+                    <img src={entry.user.avatar_path} alt="" className="h-11 w-11 shrink-0 rounded-full object-cover" />
                   ) : (
-                    <span className="flex h-11 w-11 items-center justify-center rounded-full bg-brand-100 text-sm font-bold text-primary" aria-hidden="true">
+                    <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full bg-primary/10 text-sm font-bold text-primary" aria-hidden="true">
                       {displayName(entry.user).charAt(0)}
                     </span>
                   )}
                   <div className="min-w-0">
                     <p className="truncate text-sm font-semibold text-foreground">{displayName(entry.user)}</p>
-                    <p className="text-xs text-muted-foreground">{entry.score}% match</p>
+                    <p className="text-xs font-medium text-primary tabular-nums">{entry.score}% match</p>
                   </div>
                 </div>
                 <div className="mt-3 h-1.5 overflow-hidden rounded-full bg-muted" role="presentation">
                   <div className="h-full rounded-full bg-primary" style={{ width: `${entry.score}%` }} />
                 </div>
-                <p className="mt-3 flex-1 text-xs text-muted-foreground">{entry.reason || "Shared interests and profile details."}</p>
+                <p className="mt-3 flex-1 text-xs leading-relaxed text-muted-foreground">
+                  {entry.reason || "Shared interests and profile details."}
+                </p>
                 <button
                   type="button"
                   onClick={() => message.mutate(entry.user.id)}
                   disabled={message.isPending}
-                  className="mt-3 inline-flex items-center justify-center gap-2 rounded-xl border border-primary px-3 py-2 text-xs font-semibold text-primary transition hover:bg-primary hover:text-primary-foreground disabled:opacity-60"
+                  className="mt-3 inline-flex min-h-[44px] items-center justify-center gap-2 rounded-lg border border-primary px-3 py-2 text-xs font-semibold text-primary transition hover:bg-primary hover:text-primary-foreground disabled:opacity-60"
                 >
                   <MessageSquare className="h-4 w-4" aria-hidden="true" /> Message
                 </button>
@@ -178,14 +182,14 @@ export const InterestMatching = () => {
           Recent matches
         </h2>
         {history.length === 0 ? (
-          <p className="rounded-2xl border border-dashed border-border bg-muted/30 p-6 text-center text-sm text-muted-foreground">
+          <p className="rounded-xl border border-dashed border-border bg-muted/30 p-6 text-center text-sm text-muted-foreground">
             No match requests yet. Pick a few interests to get started.
           </p>
         ) : (
           <ul className="space-y-3">
             {history.map((request) => (
-              <li key={request.id} className="rounded-2xl border border-border bg-card p-4 shadow-sm">
-                <div className="flex items-center justify-between gap-3">
+              <li key={request.id} className="rounded-xl border border-border bg-card p-4">
+                <div className="flex flex-wrap items-center justify-between gap-2">
                   <p className="truncate text-sm font-semibold text-foreground">{request.interests || "Interests"}</p>
                   <time dateTime={request.created_at} className="shrink-0 text-xs text-muted-foreground">
                     {dayjs(request.created_at).fromNow()}
@@ -200,11 +204,11 @@ export const InterestMatching = () => {
                           type="button"
                           onClick={() => item.profile && message.mutate(item.profile.id)}
                           disabled={!item.profile || message.isPending}
-                          className="inline-flex items-center gap-2 rounded-full border border-border bg-background px-3 py-1 text-xs font-medium text-foreground transition hover:bg-accent disabled:opacity-60"
+                          className="inline-flex min-h-[38px] items-center gap-2 rounded-lg border border-border bg-background px-3 py-1.5 text-xs font-medium text-foreground transition hover:bg-accent disabled:opacity-60"
                         >
                           <UserPlus className="h-3.5 w-3.5 text-primary" aria-hidden="true" />
-                          {item.profile ? displayName(item.profile) : "Member"}
-                          {item.score != null && <span className="text-muted-foreground">· {item.score}%</span>}
+                          <span>{item.profile ? displayName(item.profile) : "Member"}</span>
+                          {item.score != null && <span className="text-muted-foreground tabular-nums">· {item.score}%</span>}
                         </button>
                       </li>
                     ))}

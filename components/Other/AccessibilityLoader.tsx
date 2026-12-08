@@ -1,13 +1,15 @@
 "use client";
 
 import { useEffect } from "react";
-import { Accessibility } from "accessibility";
 
 export default function AccessibilityLoader() {
   useEffect(() => {
-    const handle = () => {
+    let cancelled = false;
+    const init = async () => {
       try {
-        // @ts-ignore — the types for this package may be missing
+        const { Accessibility } = await import("accessibility");
+        if (cancelled) return;
+        // @ts-ignore — package types may be incomplete
         new Accessibility({
           modules: {
             invertColors: true,
@@ -33,7 +35,24 @@ export default function AccessibilityLoader() {
       }
     };
 
-    handle();
+    const idleWindow = window as Window & {
+      requestIdleCallback?: (cb: () => void, opts?: { timeout: number }) => number;
+      cancelIdleCallback?: (id: number) => void;
+    };
+
+    if (typeof idleWindow.requestIdleCallback === "function") {
+      const id = idleWindow.requestIdleCallback(() => void init(), { timeout: 2500 });
+      return () => {
+        cancelled = true;
+        idleWindow.cancelIdleCallback?.(id);
+      };
+    }
+
+    const timer = window.setTimeout(() => void init(), 800);
+    return () => {
+      cancelled = true;
+      window.clearTimeout(timer);
+    };
   }, []);
 
   return null;

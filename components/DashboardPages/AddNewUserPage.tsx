@@ -2,8 +2,7 @@
 
 import { useCallback, useMemo, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
-import { MdCheck } from "react-icons/md";
-import { Upload } from "lucide-react";
+import { Check, Upload } from "lucide-react";
 import ImportUsersModal from "../parts/models/ImportMembersModal";
 import { PageHeader } from "../parts/PageHeader";
 import SectionWrapper from "../parts/SessionWrapper";
@@ -71,10 +70,10 @@ function NewProfile() {
 
   if (submissionStatus === "success") {
     return (
-      <div className="mx-auto mt-8 max-w-lg rounded-2xl border border-green-200 bg-green-50 p-8 text-center shadow-sm">
-        <MdCheck className="mx-auto mb-4 h-12 w-12 text-green-600" aria-hidden="true" />
-        <p className="mb-2 text-xl font-bold text-green-700">Member profile saved</p>
-        <p className="mb-4 text-sm text-green-800">
+      <div className="mx-auto mt-6 max-w-lg rounded-xl border border-emerald-200 bg-emerald-50 p-6 sm:p-8 text-center">
+        <Check className="mx-auto mb-3 h-11 w-11 text-emerald-600" aria-hidden="true" />
+        <p className="mb-2 text-xl font-bold text-emerald-800">Member profile saved</p>
+        <p className="mb-4 text-sm text-emerald-800">
           {inviteResult?.emailSent
             ? <>An invitation email was sent to <strong>{inviteResult.email}</strong>.</>
             : inviteResult && !inviteResult.inviteLink
@@ -88,16 +87,16 @@ function NewProfile() {
         )}
         {inviteResult?.inviteLink && (
           <div className="mb-6 text-left">
-            <label htmlFor="invite-link" className="mb-1 block text-sm font-medium text-green-900">
+            <label htmlFor="invite-link" className="mb-1.5 block text-sm font-medium text-emerald-900">
               Set-password link
             </label>
-            <div className="flex gap-2">
+            <div className="flex flex-col sm:flex-row gap-2">
               <input
                 id="invite-link"
                 readOnly
                 value={inviteResult.inviteLink}
                 onFocus={(event) => event.currentTarget.select()}
-                className="min-w-0 flex-1 rounded-lg border border-green-300 bg-white px-3 py-2 text-xs text-gray-700"
+                className="min-w-0 min-h-[44px] flex-1 rounded-lg border border-emerald-300 bg-white px-3 py-2 text-xs text-gray-700"
               />
               <button
                 type="button"
@@ -111,12 +110,12 @@ function NewProfile() {
                     toastError("Could not copy the link. Select it and copy manually.");
                   }
                 }}
-                className="rounded-lg bg-green-700 px-4 py-2 text-sm font-medium text-white hover:bg-green-800"
+                className="min-h-[44px] rounded-lg bg-emerald-700 px-4 py-2 text-sm font-semibold text-white hover:bg-emerald-800"
               >
                 Copy
               </button>
             </div>
-            <p className="mt-2 text-xs text-green-800">
+            <p className="mt-2 text-xs text-emerald-800">
               The member uses this link to choose a password. If it expires, use the re-invite button on the Members page.
             </p>
           </div>
@@ -124,7 +123,7 @@ function NewProfile() {
         <button
           type="button"
           onClick={handleResetProfile}
-          className="rounded-xl bg-primary px-6 py-3 font-medium text-primary-foreground transition hover:bg-brand-800 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
+          className="min-h-[44px] w-full sm:w-auto rounded-lg bg-primary px-6 py-2.5 text-sm font-semibold text-primary-foreground transition hover:bg-primary/90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
         >
           Add another member
         </button>
@@ -133,7 +132,7 @@ function NewProfile() {
   }
 
   return (
-    <div className="mx-auto max-w-7xl p-4 sm:p-8">
+    <div className="space-y-5">
       <PageHeader
         title="Add new member"
         description="Create a member profile and invite them to set their password."
@@ -144,7 +143,7 @@ function NewProfile() {
         disabled={false}
       />
 
-      <div className="space-y-8">
+      <div className="space-y-6">
         {SECTIONS.map((section) => (
           <SectionWrapper key={section.id} id={section.id} title={section.title} mandatory={section.mandatory}>
             {section.id === 1 && (
@@ -160,11 +159,11 @@ function NewProfile() {
         ))}
 
         {sectionFeedback[1] === "success" && isProfileComplete && (
-          <div className="pt-4 text-center">
+          <div className="pt-2 text-center">
             <button
               type="button"
               onClick={handleResetProfile}
-              className="rounded-xl bg-green-600 px-8 py-3 font-semibold text-white shadow-sm transition hover:bg-green-700"
+              className="min-h-[44px] rounded-lg bg-emerald-600 px-6 py-2.5 text-sm font-semibold text-white transition hover:bg-emerald-700"
             >
               Add another member
             </button>

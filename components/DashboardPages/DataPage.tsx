@@ -33,16 +33,16 @@ const sections = [
 
 export default function DataPage() {
   return (
-    <div className="mx-auto flex max-w-7xl flex-col gap-8">
+    <div className="flex flex-col gap-8">
       <header>
-        <h1 className="text-2xl font-bold tracking-tight text-foreground sm:text-3xl">Data management</h1>
+        <h1 className="text-2xl font-bold tracking-tight text-foreground sm:text-3xl text-balance">Data management</h1>
         <p className="mt-1 text-sm text-muted-foreground sm:text-base">
           Manage the reference data and notification templates used across the application.
         </p>
       </header>
 
       <OnlyAdmin>
-        <div className="flex flex-col gap-10">
+        <div className="flex flex-col gap-8">
           {sections.map((section) => (
             <section key={section.id} aria-labelledby={section.id}>
               <div className="mb-3">

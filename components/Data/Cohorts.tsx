@@ -3,7 +3,7 @@
 import { useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import dayjs from "dayjs";
-import { FiDelete } from "react-icons/fi";
+import { Trash2 } from "lucide-react";
 import { CustomInputError } from "../ui/input-error";
 import { toastError, toastSuccess } from "@/lib/toast";
 import {
@@ -62,15 +62,15 @@ export default function Cohorts() {
   };
 
   return (
-    <div className="rounded-2xl border border-border bg-card p-4 shadow-sm sm:p-6">
-      <div className="flex flex-col gap-6 lg:flex-row">
-        <section aria-labelledby="add-cohort" className="h-fit rounded-xl border border-border bg-background p-5 lg:w-1/3">
-          <h2 id="add-cohort" className="mb-4 border-b border-border pb-2 text-lg font-semibold text-foreground">
+    <div className="rounded-xl border border-border bg-card p-4 sm:p-5">
+      <div className="flex flex-col gap-5 lg:flex-row">
+        <section aria-labelledby="add-cohort" className="h-fit rounded-xl border border-border bg-background p-4 sm:p-5 lg:w-1/3">
+          <h2 id="add-cohort" className="mb-4 border-b border-border pb-2 text-base font-semibold text-foreground">
             Add cohort
           </h2>
           <form onSubmit={handleSubmit} className="space-y-4" noValidate>
             <div>
-              <label htmlFor="cohort-name" className="mb-1 block text-sm font-medium text-foreground">
+              <label htmlFor="cohort-name" className="mb-1.5 block text-sm font-medium text-foreground">
                 Cohort name
               </label>
               <input
@@ -79,22 +79,22 @@ export default function Cohorts() {
                 value={name}
                 onChange={(e) => setName(e.target.value)}
                 aria-invalid={Boolean(errors.name)}
-                className="w-full rounded-lg border border-input bg-background p-2 text-sm text-foreground focus:border-primary focus:outline-none focus:ring-2 focus:ring-ring"
+                className="w-full min-h-[44px] sm:min-h-[40px] rounded-lg border border-input bg-card px-3 py-2 text-sm text-foreground focus:border-primary focus:outline-none focus:ring-2 focus:ring-ring/30"
                 required
               />
               <CustomInputError error={errors.name} />
             </div>
             <div>
-              <label htmlFor="cohort-description" className="mb-1 block text-sm font-medium text-foreground">
+              <label htmlFor="cohort-description" className="mb-1.5 block text-sm font-medium text-foreground">
                 Description
               </label>
               <textarea
                 id="cohort-description"
-                rows={4}
+                rows={3}
                 value={description}
                 onChange={(e) => setDescription(e.target.value)}
                 aria-invalid={Boolean(errors.description)}
-                className="w-full resize-none rounded-lg border border-input bg-background p-2 text-sm text-foreground focus:border-primary focus:outline-none focus:ring-2 focus:ring-ring"
+                className="w-full resize-none rounded-lg border border-input bg-card px-3 py-2 text-sm text-foreground focus:border-primary focus:outline-none focus:ring-2 focus:ring-ring/30"
                 required
               />
               <CustomInputError error={errors.description} />
@@ -102,68 +102,92 @@ export default function Cohorts() {
             <button
               type="submit"
               disabled={create.isPending}
-              className="w-full rounded-lg bg-primary px-4 py-2 font-semibold text-primary-foreground shadow-sm transition hover:bg-brand-800 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 disabled:cursor-not-allowed disabled:opacity-60"
+              className="w-full min-h-[44px] rounded-lg bg-primary px-4 py-2 text-sm font-semibold text-primary-foreground transition hover:bg-primary/90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 disabled:cursor-not-allowed disabled:opacity-60"
             >
               {create.isPending ? "Adding..." : "Add cohort"}
             </button>
           </form>
         </section>
 
-        <section aria-labelledby="cohort-list" className="overflow-x-auto rounded-xl border border-border bg-background p-5 lg:w-2/3">
-          <h2 id="cohort-list" className="mb-4 border-b border-border pb-2 text-lg font-semibold text-foreground">
+        <section aria-labelledby="cohort-list" className="rounded-xl border border-border bg-background p-4 sm:p-5 lg:w-2/3">
+          <h2 id="cohort-list" className="mb-4 border-b border-border pb-2 text-base font-semibold text-foreground">
             Cohorts
           </h2>
-          <table className="min-w-full divide-y divide-border text-sm">
-            <thead>
-              <tr>
-                <th scope="col" className="px-4 py-3 text-left text-xs font-semibold uppercase tracking-wider text-muted-foreground">Name</th>
-                <th scope="col" className="px-4 py-3 text-left text-xs font-semibold uppercase tracking-wider text-muted-foreground">Description</th>
-                <th scope="col" className="px-4 py-3 text-left text-xs font-semibold uppercase tracking-wider text-muted-foreground">Created</th>
-                <th scope="col" className="px-4 py-3 text-right text-xs font-semibold uppercase tracking-wider text-muted-foreground">Action</th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-border">
-              {isLoading && (
-                <tr>
-                  <td colSpan={4} className="px-4 py-6 text-center text-muted-foreground">Loading cohorts...</td>
-                </tr>
-              )}
-              {isError && (
-                <tr>
-                  <td colSpan={4} className="px-4 py-6 text-center text-red-600">Failed to load cohorts.</td>
-                </tr>
-              )}
-              {!isLoading && !isError && cohorts.length === 0 && (
-                <tr>
-                  <td colSpan={4} className="px-4 py-6 text-center italic text-muted-foreground">No cohorts found.</td>
-                </tr>
-              )}
-              {!isLoading && !isError && cohorts.map((cohort) => {
-                const isDefault = isDefaultReference(cohort.name);
-                return (
-                  <tr key={cohort.id}>
-                    <td className="whitespace-nowrap px-4 py-3 font-medium text-foreground">{cohort.name}</td>
-                    <td className="max-w-xs truncate px-4 py-3 text-muted-foreground">{cohort.description || "—"}</td>
-                    <td className="whitespace-nowrap px-4 py-3 text-muted-foreground">
-                      {cohort.created_at ? dayjs(cohort.created_at).format("DD-MM-YYYY") : "—"}
-                    </td>
-                    <td className="whitespace-nowrap px-4 py-3 text-right">
+
+          {isLoading && <p className="py-6 text-center text-sm text-muted-foreground">Loading cohorts...</p>}
+          {isError && <p className="py-6 text-center text-sm text-red-600">Failed to load cohorts.</p>}
+          {!isLoading && !isError && cohorts.length === 0 && (
+            <p className="py-6 text-center text-sm text-muted-foreground">No cohorts found.</p>
+          )}
+
+          {!isLoading && !isError && cohorts.length > 0 && (
+            <>
+              <div className="space-y-2.5 md:hidden">
+                {cohorts.map((cohort) => {
+                  const isDefault = isDefaultReference(cohort.name);
+                  return (
+                    <div key={cohort.id} className="flex items-start justify-between gap-3 rounded-lg border border-border bg-card p-3.5">
+                      <div className="min-w-0">
+                        <p className="text-sm font-semibold text-foreground truncate">{cohort.name}</p>
+                        <p className="text-xs text-muted-foreground line-clamp-2 mt-0.5">{cohort.description || "—"}</p>
+                        <p className="text-[11px] text-muted-foreground mt-1 tabular-nums">
+                          {cohort.created_at ? dayjs(cohort.created_at).format("DD-MM-YYYY") : "—"}
+                        </p>
+                      </div>
                       <button
                         type="button"
                         onClick={() => remove.mutate(cohort.id)}
                         disabled={isDefault || remove.isPending}
-                        title={isDefault ? "Cannot delete the default cohort" : "Delete cohort"}
-                        className="inline-flex h-9 w-9 items-center justify-center rounded-lg bg-red-600 text-white transition hover:bg-red-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 disabled:cursor-not-allowed disabled:bg-muted disabled:text-muted-foreground"
+                        aria-label={isDefault ? "Default cohort cannot be deleted" : `Delete ${cohort.name}`}
+                        className="inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-lg bg-red-600 text-white transition hover:bg-red-700 disabled:cursor-not-allowed disabled:bg-muted disabled:text-muted-foreground"
                       >
-                        <FiDelete className="h-4 w-4" aria-hidden="true" />
-                        <span className="sr-only">Delete {cohort.name}</span>
+                        <Trash2 className="h-4 w-4" aria-hidden="true" />
                       </button>
-                    </td>
-                  </tr>
-                );
-              })}
-            </tbody>
-          </table>
+                    </div>
+                  );
+                })}
+              </div>
+
+              <div className="hidden md:block overflow-x-auto">
+                <table className="min-w-full divide-y divide-border text-sm">
+                  <thead>
+                    <tr>
+                      <th scope="col" className="px-4 py-3 text-left text-xs font-semibold uppercase tracking-wider text-muted-foreground">Name</th>
+                      <th scope="col" className="px-4 py-3 text-left text-xs font-semibold uppercase tracking-wider text-muted-foreground">Description</th>
+                      <th scope="col" className="px-4 py-3 text-left text-xs font-semibold uppercase tracking-wider text-muted-foreground">Created</th>
+                      <th scope="col" className="px-4 py-3 text-right text-xs font-semibold uppercase tracking-wider text-muted-foreground">Action</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-border">
+                    {cohorts.map((cohort) => {
+                      const isDefault = isDefaultReference(cohort.name);
+                      return (
+                        <tr key={cohort.id}>
+                          <td className="whitespace-nowrap px-4 py-3 font-medium text-foreground">{cohort.name}</td>
+                          <td className="max-w-xs truncate px-4 py-3 text-muted-foreground">{cohort.description || "—"}</td>
+                          <td className="whitespace-nowrap px-4 py-3 text-muted-foreground tabular-nums">
+                            {cohort.created_at ? dayjs(cohort.created_at).format("DD-MM-YYYY") : "—"}
+                          </td>
+                          <td className="whitespace-nowrap px-4 py-3 text-right">
+                            <button
+                              type="button"
+                              onClick={() => remove.mutate(cohort.id)}
+                              disabled={isDefault || remove.isPending}
+                              title={isDefault ? "Cannot delete the default cohort" : "Delete cohort"}
+                              aria-label={`Delete ${cohort.name}`}
+                              className="inline-flex h-9 w-9 items-center justify-center rounded-lg bg-red-600 text-white transition hover:bg-red-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 disabled:cursor-not-allowed disabled:bg-muted disabled:text-muted-foreground"
+                            >
+                              <Trash2 className="h-4 w-4" aria-hidden="true" />
+                            </button>
+                          </td>
+                        </tr>
+                      );
+                    })}
+                  </tbody>
+                </table>
+              </div>
+            </>
+          )}
         </section>
       </div>
     </div>

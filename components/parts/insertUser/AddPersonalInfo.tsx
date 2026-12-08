@@ -1,13 +1,8 @@
 "use client";
 
 import React, { useState, useCallback } from "react";
-import {
-  Country,
-  Gender,
-  ResidentDistrict,
-  ResidentSector,
-  State,
-} from "@/types/user";
+import { Upload } from "lucide-react";
+import { Country, ResidentDistrict } from "@/types/user";
 import { useQuery } from "@tanstack/react-query";
 import {
   listCohorts,
@@ -17,31 +12,11 @@ import {
   listTracks,
 } from "@/lib/data/reference";
 import { createMember, fileToAvatar } from "@/lib/data/members-admin";
-import { Track } from "@/types/track";
-import { Cohort } from "@/types/cohort";
 import { TailwindInput } from "@/components/ui/TailInput";
 import { PhoneInputTailwind } from "@/components/ui/tail-phone";
-import { TailwindSelect } from "@/components/ui/tail-select";
 import { Combobox } from "@/components/ui/combobox";
 import { Button } from "@/components/ui/Button";
 import { TailwindAlert } from "@/components/ui/tail0alert";
-
-const CloudUploadIcon = (props: any) => (
-  <svg
-    {...props}
-    xmlns="http://www.w3.org/2000/svg"
-    viewBox="0 0 24 24"
-    fill="currentColor"
-    className="w-5 h-5"
-  >
-    <path
-      fillRule="evenodd"
-      d="M10.5 3.75a6 6 0 0 0-5.61 8.845 3.75 3.75 0 0 0-4.162-4.162 6 6 0 0 0 8.845-5.61Z"
-      clipRule="evenodd"
-    />
-    <path d="M11.875 14.125a1.5 1.5 0 1 0-3 0 1.5 1.5 0 0 0 3 0ZM12 18H5.625a3.375 3.375 0 1 1-3.375-3.375V11.25A4.5 4.5 0 0 1 6.375 6.75h11.25A4.5 4.5 0 0 1 22.125 11.25v3.375a3.375 3.375 0 0 1-3.375 3.375H12Z" />
-  </svg>
-);
 
 interface FormValues {
   bio: string;
@@ -94,15 +69,15 @@ const initialValues: FormValues = {
 const validate = (values: FormValues) => {
   const errors: FormErrors = {};
 
-  if (!values.firstName) {
+  if (!values.firstName.trim()) {
     errors.firstName = "First name is required";
   }
-  if (!values.lastName) {
+  if (!values.lastName.trim()) {
     errors.lastName = "Last name is required";
   }
-  if (!values.email) {
+  if (!values.email.trim()) {
     errors.email = "Email is required";
-  } else if (!/^[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,4}$/i.test(values.email)) {
+  } else if (!/^[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}$/i.test(values.email.trim())) {
     errors.email = "Invalid email address";
   }
   if (values.bio.length > 500) {
@@ -122,8 +97,7 @@ const validate = (values: FormValues) => {
   }
   if (
     values.twitter &&
-    !/^https?:\/\/(www\.)?twitter\.com\//i.test(values.twitter) &&
-    !/^https?:\/\/(www\.)?x\.com\//i.test(values.twitter)
+    !/^https?:\/\/(www\.)?(twitter|x)\.com\//i.test(values.twitter)
   ) {
     errors.twitter = "Invalid Twitter/X URL";
   }
@@ -133,11 +107,11 @@ const validate = (values: FormValues) => {
   ) {
     errors.facebook = "Invalid Facebook URL";
   }
-  if (values.phoneNumber && !/^\+?[0-9]+$/i.test(values.phoneNumber)) {
-    errors.phoneNumber = "Phone number must be digits only";
+  if (values.phoneNumber && !/^\+?[0-9\s-]+$/i.test(values.phoneNumber)) {
+    errors.phoneNumber = "Phone number must contain valid digits";
   }
-  if (values.whatsAppNumber && !/^\+?[0-9]+$/i.test(values.whatsAppNumber)) {
-    errors.whatsAppNumber = "WhatsApp number must be digits only";
+  if (values.whatsAppNumber && !/^\+?[0-9\s-]+$/i.test(values.whatsAppNumber)) {
+    errors.whatsAppNumber = "WhatsApp number must contain valid digits";
   }
   if (!values.genderId) {
     errors.genderId = "Gender is required";
@@ -164,13 +138,6 @@ const toOption = (row: { id: string | number; name?: string | null }): Option =>
   id: String(row.id),
   name: row.name ?? "",
 });
-const genderToOption = toOption;
-const countryToOption = toOption;
-const stateToOption = toOption;
-const districtToOption = toOption;
-const sectorToOption = toOption;
-const trackToOption = toOption;
-const cohortToOption = toOption;
 
 function AddPersonalInfo({
   districts,
@@ -190,16 +157,15 @@ function AddPersonalInfo({
   onError: () => void;
   setUserId: (v: string) => void;
 }) {
-
   const [error, setError] = useState("");
   const [success, setSuccess] = useState("");
   const [imagePreview, setImagePreview] = useState<string | null>(null);
-  const [imageData, setImageData] = useState<any>(null);
+  const [imageData, setImageData] = useState<File | null>(null);
   const [loading, setLoading] = useState(false);
 
   const [formValues, setFormValues] = useState<FormValues>(initialValues);
   const [formErrors, setFormErrors] = useState<FormErrors>({});
-  const [touched, setTouched] = useState<{ [key: string]: boolean }>({});
+  const [touched, setTouched] = useState<Record<string, boolean>>({});
 
   const countryId = formValues.countryId;
   const districtId = formValues.districtId;
@@ -233,36 +199,33 @@ function AddPersonalInfo({
     >
   ) => {
     const { id, value } = e.target;
-    setFormValues((prev) => ({ ...prev, [id]: value }));
+    setFormValues((prev) => {
+      const next = { ...prev, [id]: value };
+      if (id === "countryId") {
+        next.districtId = "";
+        next.sectorId = "";
+        next.stateId = "";
+      }
+      if (id === "districtId") {
+        next.sectorId = "";
+      }
 
-    if (touched[id]) {
-      const newValues = { ...formValues, [id]: value };
-      const newErrors = validate(newValues);
-      setFormErrors((prev) => ({ ...prev, [id]: newErrors[id] || "" }));
-    }
-
-    if (id === "countryId") {
-      setFormValues((prev) => ({
-        ...prev,
-        districtId: "",
-        sectorId: "",
-        stateId: "",
-      }));
-      setFormErrors((prev) => ({
-        ...prev,
-        districtId: "",
-        sectorId: "",
-        stateId: "",
-      }));
-    }
-    if (id === "districtId") {
-      setFormValues((prev) => ({ ...prev, sectorId: "" }));
-      setFormErrors((prev) => ({ ...prev, sectorId: "" }));
-    }
+      if (touched[id]) {
+        const newErrors = validate(next);
+        setFormErrors((errPrev) => ({
+          ...errPrev,
+          [id]: newErrors[id] || "",
+          ...(id === "countryId" ? { districtId: "", sectorId: "", stateId: "" } : {}),
+          ...(id === "districtId" ? { sectorId: "" } : {}),
+        }));
+      }
+      return next;
+    });
   };
 
   const handleComboboxChange = useCallback(
     (id: keyof FormValues) => (value: string) => {
+      setTouched((prev) => ({ ...prev, [id]: true }));
       setFormValues((prev) => {
         const next = { ...prev, [id]: value };
         if (id === "countryId") {
@@ -273,16 +236,17 @@ function AddPersonalInfo({
         if (id === "districtId") {
           next.sectorId = "";
         }
+        const errs = validate(next);
+        setFormErrors((errPrev) => ({
+          ...errPrev,
+          [id]: errs[id] || "",
+          ...(id === "countryId" ? { districtId: "", sectorId: "", stateId: "" } : {}),
+          ...(id === "districtId" ? { sectorId: "" } : {}),
+        }));
         return next;
       });
-      setTouched((prev) => ({ ...prev, [id]: true }));
-      if (touched[id]) {
-        const updated = { ...formValues, [id]: value };
-        const errs = validate(updated);
-        setFormErrors((prev) => ({ ...prev, [id]: errs[id] || "" }));
-      }
     },
-    [formValues, touched],
+    []
   );
 
   const handleBlur = (
@@ -308,11 +272,12 @@ function AddPersonalInfo({
     }
   };
 
-  const handleSubmit = async () => {
+  const handleSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
     const errors = validate(formValues);
     setFormErrors(errors);
 
-    const newTouched: { [key: string]: boolean } = {};
+    const newTouched: Record<string, boolean> = {};
     Object.keys(formValues).forEach((key) => {
       newTouched[key] = true;
     });
@@ -327,31 +292,29 @@ function AddPersonalInfo({
     setError("");
     setSuccess("");
 
-    const values = formValues;
-
     try {
-      const avatar = imageData ? await fileToAvatar(imageData as File) : undefined;
+      const avatar = imageData ? await fileToAvatar(imageData) : undefined;
 
       const res = await createMember({
-        firstName: values.firstName,
-        middleName: values.middleName,
-        lastName: values.lastName,
-        email: values.email,
-        bio: values.bio,
-        linkedin: values.linkedin,
-        instagram: values.instagram,
-        twitter: values.twitter,
-        facebook: values.facebook,
-        phoneNumber: values.phoneNumber,
-        whatsAppNumber: values.whatsAppNumber,
-        nearlestLandmark: values.nearlestLandmark,
-        genderId: values.genderId,
-        cohortId: values.cohortId,
-        trackId: values.trackId,
-        countryId: values.countryId,
-        districtId: values.countryId === "RW" ? values.districtId : undefined,
-        sectorId: values.countryId === "RW" ? values.sectorId : undefined,
-        stateId: values.countryId === "RW" ? undefined : values.stateId,
+        firstName: formValues.firstName,
+        middleName: formValues.middleName,
+        lastName: formValues.lastName,
+        email: formValues.email,
+        bio: formValues.bio,
+        linkedin: formValues.linkedin,
+        instagram: formValues.instagram,
+        twitter: formValues.twitter,
+        facebook: formValues.facebook,
+        phoneNumber: formValues.phoneNumber,
+        whatsAppNumber: formValues.whatsAppNumber,
+        nearlestLandmark: formValues.nearlestLandmark,
+        genderId: formValues.genderId,
+        cohortId: formValues.cohortId,
+        trackId: formValues.trackId,
+        countryId: formValues.countryId,
+        districtId: formValues.countryId === "RW" ? formValues.districtId : undefined,
+        sectorId: formValues.countryId === "RW" ? formValues.sectorId : undefined,
+        stateId: formValues.countryId === "RW" ? undefined : formValues.stateId,
         avatar,
       });
 
@@ -363,109 +326,79 @@ function AddPersonalInfo({
         emailError: res.emailError,
         email: res.user.email,
       });
-    } catch (error) {
-      setError(error instanceof Error ? error.message : "Could not create the member.");
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Could not create the member.");
       onError();
     } finally {
       setLoading(false);
     }
   };
 
-  const handleSelectChange =
-    (id: keyof FormValues) => (e: React.ChangeEvent<HTMLSelectElement>) => {
-      const value = e.target.value;
-      setFormValues((prev) => ({ ...prev, [id]: value }));
-      setTouched((prev) => ({ ...prev, [id]: true }));
-
-      if (id === "countryId") {
-        setFormValues((prev) => ({
-          ...prev,
-          districtId: "",
-          sectorId: "",
-          stateId: "",
-        }));
-      }
-      if (id === "districtId") {
-        setFormValues((prev) => ({ ...prev, sectorId: "" }));
-      }
-
-      const newValues = { ...formValues, [id]: value };
-      const newErrors = validate(newValues);
-      setFormErrors((prev) => ({ ...prev, [id]: newErrors[id] || "" }));
-    };
-
   return (
-    <div className="p-4">
+    <div className="p-2 sm:p-4 space-y-5">
       {success && <TailwindAlert severity="success">{success}</TailwindAlert>}
       {error && <TailwindAlert severity="error">{error}</TailwindAlert>}
-      <div className="relative border-b pb-4 mb-4">
-        <div className="flex items-start justify-between p-2">
-          <div className="flex flex-col items-start">
-            <label
-              htmlFor="profileImage"
-              className="flex items-center px-4 py-2 font-semibold text-white bg-green-600 hover:bg-green-700 rounded-md cursor-pointer transition duration-150 ease-in-out"
-            >
-              <CloudUploadIcon className="w-5 h-5 mr-2" /> Upload Profile
-              Picture
-              <input
-                id="profileImage"
-                type="file"
-                className="sr-only"
-                onChange={handleFileChange}
-                accept="image/*"
-              />
-            </label>
-            {imagePreview && (
-              <>
-                <img
-                  src={imagePreview}
-                  alt="Image Preview"
-                  className="mt-4 h-40 rounded-md w-40 object-cover border border-gray-300 shadow-md"
-                />
-                <div className="my-2 flex items-center gap-2">
-                  <Button
-                    size="sm"
-                    variant="danger"
-                    onClick={() => {
-                      setImagePreview(null);
-                      setImageData(null);
-                    }}
-                    className="bg-red-500 px-3 py-1 text-sm hover:bg-red-600"
-                  >
-                    Clear
-                  </Button>
-                  <span className="text-xs text-muted-foreground">
-                    The picture is saved when you submit.
-                  </span>
-                </div>
-              </>
-            )}
+
+      <div className="border-b border-border pb-4">
+        <label
+          htmlFor="profileImage"
+          className="inline-flex min-h-[44px] items-center gap-2 px-4 py-2 font-semibold text-sm text-white bg-emerald-600 hover:bg-emerald-700 rounded-lg cursor-pointer transition-colors"
+        >
+          <Upload className="w-4 h-4" aria-hidden="true" />
+          Upload Profile Picture
+          <input
+            id="profileImage"
+            type="file"
+            className="sr-only"
+            onChange={handleFileChange}
+            accept="image/*"
+          />
+        </label>
+        {imagePreview && (
+          <div className="mt-4">
+            {/* eslint-disable-next-line @next/next/no-img-element */}
+            <img
+              src={imagePreview}
+              alt="Profile preview"
+              className="h-36 w-36 rounded-xl object-cover border border-border"
+            />
+            <div className="mt-2.5 flex flex-wrap items-center gap-3">
+              <Button
+                size="sm"
+                variant="danger"
+                onClick={() => {
+                  setImagePreview(null);
+                  setImageData(null);
+                }}
+              >
+                Clear
+              </Button>
+              <span className="text-xs text-muted-foreground">
+                The picture is saved when you submit.
+              </span>
+            </div>
           </div>
-        </div>
+        )}
       </div>
-      <form
-        onSubmit={(e) => {
-          e.preventDefault();
-          handleSubmit();
-        }}
-        className="space-y-4"
-      >
+
+      <form onSubmit={handleSubmit} className="space-y-4">
         <TailwindInput
           id="bio"
           label="Biography"
           multiline
-          rows={5}
+          rows={4}
           value={formValues.bio}
           onChange={handleChange}
           onBlur={handleBlur}
-          placeholder="Enter the user's BIO..."
+          placeholder="Enter the member's biography..."
           error={!!formErrors.bio}
           helperText={formErrors.bio}
         />
-        <div className="grid sm:grid-cols-1 md:grid-cols-2 gap-4">
+
+        <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
           <TailwindInput
             id="firstName"
-            label="First Name:"
+            label="First Name"
             value={formValues.firstName}
             onChange={handleChange}
             onBlur={handleBlur}
@@ -476,7 +409,7 @@ function AddPersonalInfo({
           />
           <TailwindInput
             id="middleName"
-            label="Middle Name:"
+            label="Middle Name"
             value={formValues.middleName}
             onChange={handleChange}
             onBlur={handleBlur}
@@ -486,7 +419,7 @@ function AddPersonalInfo({
           />
           <TailwindInput
             id="lastName"
-            label="Last Name:"
+            label="Last Name"
             value={formValues.lastName}
             onChange={handleChange}
             onBlur={handleBlur}
@@ -497,7 +430,7 @@ function AddPersonalInfo({
           />
           <TailwindInput
             id="email"
-            label="Email:"
+            label="Email"
             type="email"
             value={formValues.email}
             onChange={handleChange}
@@ -509,21 +442,19 @@ function AddPersonalInfo({
           />
           <PhoneInputTailwind
             id="phoneNumber"
-            label="Phone Number:"
+            label="Phone Number"
             value={formValues.phoneNumber}
             onChange={handleChange}
-            onBlur={handleBlur}
-            placeholder="e.g. +1 555 123 4567"
+            placeholder="e.g. 250 788 123 456"
             error={!!formErrors.phoneNumber}
             helperText={formErrors.phoneNumber}
           />
           <PhoneInputTailwind
             id="whatsAppNumber"
-            label="WhatsApp Number:"
+            label="WhatsApp Number"
             value={formValues.whatsAppNumber}
             onChange={handleChange}
-            onBlur={handleBlur}
-            placeholder="e.g. +1 555 123 4567"
+            placeholder="e.g. 250 788 123 456"
             error={!!formErrors.whatsAppNumber}
             helperText={formErrors.whatsAppNumber}
           />
@@ -531,7 +462,7 @@ function AddPersonalInfo({
             label="Gender"
             value={formValues.genderId}
             onChange={handleComboboxChange("genderId")}
-            options={genders.map(genderToOption)}
+            options={genders.map(toOption)}
             required
             placeholder="Select Gender"
             error={formErrors.genderId}
@@ -540,7 +471,7 @@ function AddPersonalInfo({
             label="Resident Country"
             value={formValues.countryId}
             onChange={handleComboboxChange("countryId")}
-            options={countries.map(countryToOption)}
+            options={countries.map(toOption)}
             required
             placeholder="Select Country"
             error={formErrors.countryId}
@@ -550,54 +481,54 @@ function AddPersonalInfo({
               label="State / Province"
               value={formValues.stateId}
               onChange={handleComboboxChange("stateId")}
-              options={states.map(stateToOption)}
+              options={states.map(toOption)}
               required
               placeholder="Select State/Province"
               error={formErrors.stateId}
             />
           )}
           {formValues.countryId === "RW" && (
-            <Combobox
-              label="District"
-              value={formValues.districtId}
-              onChange={handleComboboxChange("districtId")}
-              options={districts.map(districtToOption)}
-              required
-              placeholder="Select District"
-              error={formErrors.districtId}
-            />
-          )}
-          {formValues.countryId === "RW" && (
-            <Combobox
-              label="Sector"
-              value={formValues.sectorId}
-              onChange={handleComboboxChange("sectorId")}
-              options={sectors.map(sectorToOption)}
-              placeholder="Select Sector"
-              error={formErrors.sectorId}
-            />
+            <>
+              <Combobox
+                label="District"
+                value={formValues.districtId}
+                onChange={handleComboboxChange("districtId")}
+                options={districts.map(toOption)}
+                required
+                placeholder="Select District"
+                error={formErrors.districtId}
+              />
+              <Combobox
+                label="Sector"
+                value={formValues.sectorId}
+                onChange={handleComboboxChange("sectorId")}
+                options={sectors.map(toOption)}
+                required
+                placeholder="Select Sector"
+                error={formErrors.sectorId}
+              />
+            </>
           )}
           <Combobox
             label="Cohort"
             value={formValues.cohortId}
             onChange={handleComboboxChange("cohortId")}
-            options={cohorts.map(cohortToOption)}
+            options={cohorts.map(toOption)}
             placeholder="Select Cohort (Optional)"
-            required={false}
             error={formErrors.cohortId}
           />
           <Combobox
             label="Track"
             value={formValues.trackId}
             onChange={handleComboboxChange("trackId")}
-            options={tracks.map(trackToOption)}
+            options={tracks.map(toOption)}
             required
             placeholder="Select Track"
             error={formErrors.trackId}
           />
           <TailwindInput
             id="nearlestLandmark"
-            label="Nearest Landmark:"
+            label="Nearest Landmark"
             value={formValues.nearlestLandmark}
             onChange={handleChange}
             onBlur={handleBlur}
@@ -607,7 +538,7 @@ function AddPersonalInfo({
           />
           <TailwindInput
             id="linkedin"
-            label="LinkedIn Account (URL):"
+            label="LinkedIn Account (URL)"
             value={formValues.linkedin}
             onChange={handleChange}
             onBlur={handleBlur}
@@ -617,7 +548,7 @@ function AddPersonalInfo({
           />
           <TailwindInput
             id="twitter"
-            label="X (Twitter) Account (URL):"
+            label="X (Twitter) Account (URL)"
             value={formValues.twitter}
             onChange={handleChange}
             onBlur={handleBlur}
@@ -627,7 +558,7 @@ function AddPersonalInfo({
           />
           <TailwindInput
             id="instagram"
-            label="Instagram Account (URL):"
+            label="Instagram Account (URL)"
             value={formValues.instagram}
             onChange={handleChange}
             onBlur={handleBlur}
@@ -637,7 +568,7 @@ function AddPersonalInfo({
           />
           <TailwindInput
             id="facebook"
-            label="Facebook Account (URL):"
+            label="Facebook Account (URL)"
             value={formValues.facebook}
             onChange={handleChange}
             onBlur={handleBlur}
@@ -646,16 +577,13 @@ function AddPersonalInfo({
             helperText={formErrors.facebook}
           />
         </div>
+
+        <div className="flex justify-end pt-4 border-t border-border">
+          <Button type="submit" disabled={loading} className="w-full sm:w-auto">
+            {loading ? "Submitting..." : "Submit Personal Data"}
+          </Button>
+        </div>
       </form>
-      <div className="flex justify-end pt-4 mt-4 border-t">
-        <Button
-          onClick={handleSubmit}
-          className="bg-primary hover:bg-primary/80"
-          disabled={loading}
-        >
-          {loading ? "Submitting..." : "Submit Personal Data"}
-        </Button>
-      </div>
     </div>
   );
 }

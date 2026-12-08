@@ -5,7 +5,7 @@ export const ModalButton: React.FC<{
   disabled?: boolean;
 }> = ({ children, onClick, variant, disabled = false }) => {
   const baseStyle =
-    "px-4 py-2 text-sm font-medium rounded-lg transition-colors duration-200 shadow-sm";
+    "inline-flex items-center justify-center min-h-[44px] sm:min-h-[40px] px-4 py-2 text-sm font-semibold rounded-lg transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-offset-2 cursor-pointer disabled:cursor-not-allowed";
 
   if (variant === "confirm") {
     return (
@@ -13,7 +13,7 @@ export const ModalButton: React.FC<{
         type="button"
         onClick={onClick}
         disabled={disabled}
-        className={`${baseStyle} bg-red-600 text-white hover:bg-red-700 focus:outline-none focus:ring-2 focus:ring-offset-2 focus:ring-red-500 disabled:bg-red-300 disabled:cursor-not-allowed`}
+        className={`${baseStyle} bg-red-600 text-white hover:bg-red-700 focus-visible:ring-red-500 disabled:bg-red-300`}
       >
         {children}
       </button>
@@ -25,7 +25,7 @@ export const ModalButton: React.FC<{
       type="button"
       onClick={onClick}
       disabled={disabled}
-      className={`${baseStyle} bg-gray-200 text-gray-700 hover:bg-gray-300 focus:outline-none focus:ring-2 focus:ring-offset-2 focus:ring-gray-500 disabled:opacity-70`}
+      className={`${baseStyle} border border-border bg-card text-foreground hover:bg-accent focus-visible:ring-ring disabled:opacity-60`}
     >
       {children}
     </button>

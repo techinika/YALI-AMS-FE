@@ -1,16 +1,14 @@
 "use client";
-import React, { useMemo, useState, useCallback } from "react";
-import { MdSearch, MdAdd, MdEmail } from "react-icons/md";
+import React, { useMemo, useState, useCallback, useId } from "react";
 import { PageHeader } from "../parts/PageHeader";
-import { Delete, Edit, Eye, MessageCircle } from "lucide-react";
+import { Download, Edit, Eye, Mail, MessageCircle, RefreshCw, Search, Trash2, UserPlus } from "lucide-react";
 import { EmptyState } from "../parts/EmptyState";
-import { TableRowSkeleton } from "../ui/skeleton";
+import { CardSkeleton, TableRowSkeleton } from "../ui/skeleton";
 import { FilterDropdown } from "../ui/filter-dropdown";
 import { Member, userStatusTypes } from "@/types/user";
 import InviteUserModal from "../parts/models/InviteUser";
 import ConfirmModal from "../parts/models/confirmModal";
 import { toastError, toastSuccess } from "@/lib/toast";
-import { BiExport } from "react-icons/bi";
 import { USER_STATUSES } from "@/helpers/data";
 import { useRouter } from "next/navigation";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
@@ -23,6 +21,28 @@ import { useCurrentUser } from "@/lib/data/use-current-user";
 function csvCell(value: unknown) {
   const text = value === null || value === undefined ? "" : String(value);
   return `"${text.replace(/"/g, '""')}"`;
+}
+
+function StatusIndicator({ status }: { status?: string }) {
+  const isActive = status === userStatusTypes.ACTIVE;
+  const isInactive = status === userStatusTypes.INACTIVE;
+  const dotColor = isActive
+    ? "bg-emerald-500"
+    : isInactive
+      ? "bg-amber-500"
+      : "bg-red-500";
+  const textColor = isActive
+    ? "text-emerald-700"
+    : isInactive
+      ? "text-amber-700"
+      : "text-red-700";
+
+  return (
+    <span className={`inline-flex items-center gap-1.5 text-xs font-medium capitalize ${textColor}`}>
+      <span className={`h-2 w-2 rounded-full ${dotColor}`} aria-hidden="true" />
+      {status || "unknown"}
+    </span>
+  );
 }
 
 const MemberRow = React.memo(
@@ -42,42 +62,83 @@ const MemberRow = React.memo(
     onEdit: (id: string) => void;
     onMessage: (id: string) => void;
     onReinvite: (id: string) => void;
-  }) => (
-    <tr className="hover:bg-gray-50">
-      <td className="px-6 py-4 whitespace-nowrap text-sm font-medium text-gray-900">
-        {member?.firstName + " " + (member?.middleName ? member.middleName + " " : "") + member?.lastName}
-      </td>
-      <td className="px-6 py-4 whitespace-nowrap text-sm text-gray-500">{member.email}</td>
-      <td className="px-6 py-4 whitespace-nowrap text-sm text-gray-500">{member?.residentCountry?.name ?? "N/A"}</td>
-      <td className="px-6 py-4 whitespace-nowrap text-sm text-gray-500">{member?.cohort?.name ?? "N/A"} / {member?.track?.name ?? "N/A"}</td>
-      {isAdmin && (
-        <td className="px-6 py-4 whitespace-nowrap">
-          <span className={`px-2 inline-flex text-xs leading-5 font-semibold rounded-full ${
-            member.status === userStatusTypes.ACTIVE ? "bg-green-100 text-green-800" : member.status === userStatusTypes.INACTIVE ? "bg-yellow-100 text-yellow-800" : "bg-red-100 text-red-800"
-          }`}>{member.status}</span>
+  }) => {
+    const fullName = `${member?.firstName ?? ""} ${member?.middleName ? `${member.middleName} ` : ""}${member?.lastName ?? ""}`.trim();
+    return (
+      <tr className="hover:bg-muted/40 transition-colors">
+        <td className="px-5 py-3.5 whitespace-nowrap text-sm font-medium text-foreground">
+          {fullName}
         </td>
-      )}
-      <td className="px-6 py-4 whitespace-nowrap text-right text-sm font-medium flex items-center space-x-4">
-        <button onClick={() => onView(member.id)} className="text-primary hover:text-primary/80"><Eye className="w-5 h-5" /></button>
-        {isAdmin && member.status === userStatusTypes?.ACTIVE && (
-          <button onClick={() => onEdit(member.id)} className="text-primary hover:text-primary/80"><Edit className="w-5 h-5" /></button>
-        )}
+        <td className="px-5 py-3.5 whitespace-nowrap text-sm text-muted-foreground">{member.email}</td>
+        <td className="px-5 py-3.5 whitespace-nowrap text-sm text-muted-foreground">{member?.residentCountry?.name ?? "N/A"}</td>
+        <td className="px-5 py-3.5 whitespace-nowrap text-sm text-muted-foreground">
+          {member?.cohort?.name ?? "N/A"} / {member?.track?.name ?? "N/A"}
+        </td>
         {isAdmin && (
-          <button onClick={() => onDelete(member.id)} className="text-primary hover:text-primary/80"><Delete className="w-5 h-5" /></button>
+          <td className="px-5 py-3.5 whitespace-nowrap">
+            <StatusIndicator status={member.status} />
+          </td>
         )}
-        <button onClick={() => onMessage(member.id)} className="text-primary hover:text-primary/80" aria-label={`Message ${member.firstName}`}><MessageCircle className="w-5 h-5" /></button>
-        {isAdmin && member.status === userStatusTypes.INVITED && (
-          <button onClick={() => onReinvite(member.id)} className="text-primary hover:text-primary/80" aria-label={`Re-invite ${member.firstName}`}><MdEmail className="w-5 h-5" /></button>
-        )}
-      </td>
-    </tr>
-  )
+        <td className="px-5 py-3.5 whitespace-nowrap text-right text-sm font-medium">
+          <div className="inline-flex items-center gap-1">
+            <button
+              type="button"
+              onClick={() => onView(member.id)}
+              aria-label={`View ${fullName}`}
+              className="inline-flex h-9 w-9 items-center justify-center rounded-lg text-primary hover:bg-primary/10 transition-colors"
+            >
+              <Eye className="w-4 h-4" aria-hidden="true" />
+            </button>
+            {isAdmin && member.status === userStatusTypes?.ACTIVE && (
+              <button
+                type="button"
+                onClick={() => onEdit(member.id)}
+                aria-label={`Edit ${fullName}`}
+                className="inline-flex h-9 w-9 items-center justify-center rounded-lg text-primary hover:bg-primary/10 transition-colors"
+              >
+                <Edit className="w-4 h-4" aria-hidden="true" />
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={() => onMessage(member.id)}
+              aria-label={`Message ${fullName}`}
+              className="inline-flex h-9 w-9 items-center justify-center rounded-lg text-primary hover:bg-primary/10 transition-colors"
+            >
+              <MessageCircle className="w-4 h-4" aria-hidden="true" />
+            </button>
+            {isAdmin && member.status === userStatusTypes.INVITED && (
+              <button
+                type="button"
+                onClick={() => onReinvite(member.id)}
+                aria-label={`Re-invite ${fullName}`}
+                className="inline-flex h-9 w-9 items-center justify-center rounded-lg text-primary hover:bg-primary/10 transition-colors"
+              >
+                <Mail className="w-4 h-4" aria-hidden="true" />
+              </button>
+            )}
+            {isAdmin && (
+              <button
+                type="button"
+                onClick={() => onDelete(member.id)}
+                aria-label={`Delete ${fullName}`}
+                className="inline-flex h-9 w-9 items-center justify-center rounded-lg text-red-600 hover:bg-red-50 transition-colors"
+              >
+                <Trash2 className="w-4 h-4" aria-hidden="true" />
+              </button>
+            )}
+          </div>
+        </td>
+      </tr>
+    );
+  }
 );
 MemberRow.displayName = "MemberRow";
 
 const MembersPage = () => {
   const router = useRouter();
   const qc = useQueryClient();
+  const searchInputId = useId();
   const { user, role } = useCurrentUser();
   const isAdmin = role === "admin";
   const [searchTerm, setSearchTerm] = useState("");
@@ -90,10 +151,10 @@ const MembersPage = () => {
 
   const { data: cohortsRes } = useQuery({ queryKey: ["ref", "cohorts"], queryFn: async () => (await listCohorts()).data ?? [] });
   const { data: tracksRes } = useQuery({ queryKey: ["ref", "tracks"], queryFn: async () => (await listTracks()).data ?? [] });
-  const cohorts = (cohortsRes ?? []) as any[];
-  const tracks = (tracksRes ?? []) as any[];
+  const cohorts = (cohortsRes ?? []) as Array<{ id: string | number; name: string }>;
+  const tracks = (tracksRes ?? []) as Array<{ id: string; name: string }>;
 
-  const { data: profilesRes, isLoading } = useQuery({
+  const { data: profilesRes, isLoading, isError, refetch } = useQuery({
     queryKey: ["profiles", currentPage, searchTerm],
     queryFn: async () => {
       const res = await listProfiles({ page: currentPage, limit: MEMBERS_PER_PAGE, search: searchTerm || undefined });
@@ -102,7 +163,7 @@ const MembersPage = () => {
     },
   });
 
-  const members = profilesRes?.data ?? [];
+  const members = useMemo(() => profilesRes?.data ?? [], [profilesRes]);
   const totalMembers = profilesRes?.count ?? 0;
 
   const deleteMutation = useMutation({
@@ -214,12 +275,12 @@ const MembersPage = () => {
   const totalPages = Math.max(1, Math.ceil(totalMembers / MEMBERS_PER_PAGE));
 
   return (
-    <div className="container mx-auto p-4 md:p-8">
+    <div className="space-y-5">
       <InviteUserModal isOpen={isModalOpen} onClose={() => setIsModalOpen(false)} refetchUsers={() => qc.invalidateQueries({ queryKey: ["profiles"] })} />
 
       {deleteOpen && (
         <ConfirmModal
-          title={itemToDelete === user?.id ? "DELETE YOUR OWN PROFILE" : "DELETE MEMBER"}
+          title={itemToDelete === user?.id ? "Delete your own profile" : "Delete member"}
           description={itemToDelete === user?.id ? "This will mark your account as deleted. This action may be irreversible." : "Are you sure you want to delete this member?"}
           confirmText="Delete"
           cancelText="Cancel"
@@ -232,8 +293,8 @@ const MembersPage = () => {
       <PageHeader
         title="Member Directory"
         description="View and manage all members in the AMS community."
-        actionTitle="Invite New Member"
-        Icon={MdAdd}
+        actionTitle={isAdmin ? "Invite New Member" : ""}
+        Icon={UserPlus}
         onAction={() => setIsModalOpen(true)}
         loading={false}
         disabled={!isAdmin}
@@ -242,64 +303,215 @@ const MembersPage = () => {
         onAction2={exportToExcel}
         loading2={false}
         disabled2={!isAdmin}
-        Icon2={BiExport}
+        Icon2={Download}
       />
 
-      <div className="bg-white p-5 rounded-xl shadow-lg mb-6">
-        <div className="flex flex-wrap items-end justify-between gap-4 mb-4">
-          <div className="flex-1 min-w-50">
-            <label className="text-sm font-medium text-gray-600 mb-1 flex items-center"><MdSearch className="w-5 h-5 mr-1" />Search (Name or Email)</label>
+      <div className="bg-card border border-border p-4 sm:p-5 rounded-xl space-y-4">
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-12 gap-3 items-end">
+          <div className="sm:col-span-2 lg:col-span-4">
+            <label htmlFor={searchInputId} className="text-xs font-medium text-muted-foreground mb-1 flex items-center gap-1.5">
+              <Search className="w-3.5 h-3.5" aria-hidden="true" />
+              Search (Name or Email)
+            </label>
             <input
-              type="text"
+              id={searchInputId}
+              type="search"
               placeholder="Search by name or email..."
               value={searchTerm}
               onChange={(e) => { setSearchTerm(e.target.value); setCurrentPage(1); }}
-              className="p-2 border border-gray-300 rounded focus:ring-primary focus:border-primary shadow-sm w-full"
+              className="w-full min-h-[44px] sm:min-h-[40px] px-3 py-2 text-sm bg-background border border-input rounded-lg focus:outline-none focus:ring-2 focus:ring-ring/30 focus:border-primary"
             />
           </div>
-          <FilterDropdown title="Cohort" options={cohorts} onChange={(e) => setFilters((p) => ({ ...p, cohort: e.target.value }))} value={filters.cohort} />
-          <FilterDropdown title="Track" options={tracks} onChange={(e) => setFilters((p) => ({ ...p, track: e.target.value }))} value={filters.track} />
-          {isAdmin && <FilterDropdown title="Status" options={USER_STATUSES || []} onChange={(e) => setFilters((p) => ({ ...p, status: e.target.value }))} value={filters.status} />}
-          <button onClick={() => { setSearchTerm(""); setFilters({ country: "", cohort: "", track: "", status: "" }); setCurrentPage(1); }} className="p-2 text-sm text-gray-600 hover:text-gray-900 border border-gray-300 rounded-lg transition-colors">Clear Filters</button>
+
+          <div className="lg:col-span-2">
+            <FilterDropdown title="Cohort" options={cohorts} onChange={(e) => setFilters((p) => ({ ...p, cohort: e.target.value }))} value={filters.cohort} />
+          </div>
+          <div className="lg:col-span-2">
+            <FilterDropdown title="Track" options={tracks} onChange={(e) => setFilters((p) => ({ ...p, track: e.target.value }))} value={filters.track} />
+          </div>
+          {isAdmin && (
+            <div className="lg:col-span-2">
+              <FilterDropdown title="Status" options={USER_STATUSES || []} onChange={(e) => setFilters((p) => ({ ...p, status: e.target.value }))} value={filters.status} />
+            </div>
+          )}
+
+          <div className={isAdmin ? "lg:col-span-2" : "lg:col-span-4"}>
+            <button
+              type="button"
+              onClick={() => { setSearchTerm(""); setFilters({ country: "", cohort: "", track: "", status: "" }); setCurrentPage(1); }}
+              className="w-full min-h-[44px] sm:min-h-[40px] px-3 py-2 text-sm font-medium text-foreground bg-card hover:bg-accent border border-border rounded-lg transition-colors"
+            >
+              Clear Filters
+            </button>
+          </div>
         </div>
-        <p className="text-sm text-gray-500 mt-2">Showing <b>{members.length}</b> of <b>{totalMembers}</b> members.{filteredMembers.length !== members.length && <> <b>{filteredMembers.length}</b> match your filters.</>}</p>
+
+        <p className="text-xs sm:text-sm text-muted-foreground tabular-nums">
+          Showing <strong className="text-foreground">{members.length}</strong> of <strong className="text-foreground">{totalMembers}</strong> members.
+          {filteredMembers.length !== members.length && (
+            <> <strong className="text-foreground">{filteredMembers.length}</strong> match your filters.</>
+          )}
+        </p>
       </div>
 
-      {isLoading ? (
-        <div className="bg-white rounded-xl shadow-lg overflow-x-auto">
-          <table className="min-w-full divide-y divide-gray-200"><tbody>{Array.from({ length: 8 }).map((_, i) => <TableRowSkeleton key={i} />)}</tbody></table>
+      {isError ? (
+        <div className="bg-card border border-border rounded-xl p-8 text-center space-y-3">
+          <p className="text-sm text-muted-foreground">Unable to load members right now.</p>
+          <button
+            type="button"
+            onClick={() => refetch()}
+            className="inline-flex items-center gap-2 min-h-[44px] px-4 py-2 text-sm font-semibold rounded-lg border border-border bg-card hover:bg-accent"
+          >
+            <RefreshCw className="w-4 h-4" aria-hidden="true" />
+            Retry
+          </button>
         </div>
+      ) : isLoading ? (
+        <>
+          <div className="grid grid-cols-1 gap-3 md:hidden">
+            {Array.from({ length: 4 }).map((_, i) => <CardSkeleton key={i} />)}
+          </div>
+          <div className="hidden md:block bg-card border border-border rounded-xl overflow-x-auto">
+            <table className="min-w-full divide-y divide-border">
+              <tbody>{Array.from({ length: 8 }).map((_, i) => <TableRowSkeleton key={i} />)}</tbody>
+            </table>
+          </div>
+        </>
       ) : filteredMembers.length > 0 ? (
-        <div className="bg-white rounded-xl shadow-lg overflow-x-auto">
-          <table className="min-w-full divide-y divide-gray-200">
-            <thead className="bg-gray-50">
-              <tr>
-                <th className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">Name</th>
-                <th className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">Email</th>
-                <th className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">Country/Province</th>
-                <th className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">Cohort/Track</th>
-                {isAdmin && <th className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">Status</th>}
-                <th className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">Action</th>
-                <th className="px-6 py-3"></th>
-              </tr>
-            </thead>
-            <tbody className="bg-white divide-y divide-gray-200">
-              {filteredMembers.map((member: Member) => (
-                <MemberRow key={member.id} member={member} isAdmin={isAdmin} onDelete={(id) => { setDeleteOpen(true); setItemToDelete(id); }} onView={handleView} onEdit={handleEdit} onMessage={handleMessage} onReinvite={(id) => reinviteMutation.mutate(id)} />
-              ))}
-            </tbody>
-          </table>
-        </div>
+        <>
+          <div className="grid grid-cols-1 gap-3 md:hidden">
+            {filteredMembers.map((member: Member) => {
+              const fullName = `${member?.firstName ?? ""} ${member?.middleName ? `${member.middleName} ` : ""}${member?.lastName ?? ""}`.trim();
+              return (
+                <article
+                  key={member.id}
+                  className="bg-card border border-border rounded-xl p-4 space-y-3"
+                >
+                  <div className="flex items-start justify-between gap-3">
+                    <div className="min-w-0">
+                      <h3 className="text-base font-semibold text-foreground truncate">{fullName}</h3>
+                      <p className="text-xs text-muted-foreground truncate mt-0.5">{member.email}</p>
+                    </div>
+                    {isAdmin && <StatusIndicator status={member.status} />}
+                  </div>
+
+                  <div className="grid grid-cols-2 gap-2 text-xs text-muted-foreground border-t border-border/60 pt-2.5">
+                    <div>
+                      <span className="block text-[11px] uppercase tracking-wide">Country</span>
+                      <span className="font-medium text-foreground">{member?.residentCountry?.name ?? "N/A"}</span>
+                    </div>
+                    <div>
+                      <span className="block text-[11px] uppercase tracking-wide">Cohort / Track</span>
+                      <span className="font-medium text-foreground">{member?.cohort?.name ?? "N/A"} / {member?.track?.name ?? "N/A"}</span>
+                    </div>
+                  </div>
+
+                  <div className="flex flex-wrap items-center gap-2 border-t border-border/60 pt-2.5">
+                    <button
+                      type="button"
+                      onClick={() => handleView(member.id)}
+                      className="inline-flex flex-1 items-center justify-center gap-1.5 min-h-[44px] px-3 text-xs font-semibold rounded-lg border border-border bg-card text-foreground hover:bg-accent"
+                    >
+                      <Eye className="w-4 h-4 text-primary" aria-hidden="true" /> View
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => handleMessage(member.id)}
+                      className="inline-flex flex-1 items-center justify-center gap-1.5 min-h-[44px] px-3 text-xs font-semibold rounded-lg border border-border bg-card text-foreground hover:bg-accent"
+                    >
+                      <MessageCircle className="w-4 h-4 text-primary" aria-hidden="true" /> Message
+                    </button>
+                    {isAdmin && member.status === userStatusTypes?.ACTIVE && (
+                      <button
+                        type="button"
+                        onClick={() => handleEdit(member.id)}
+                        aria-label={`Edit ${fullName}`}
+                        className="inline-flex h-11 w-11 items-center justify-center rounded-lg border border-border bg-card text-primary hover:bg-accent"
+                      >
+                        <Edit className="w-4 h-4" aria-hidden="true" />
+                      </button>
+                    )}
+                    {isAdmin && member.status === userStatusTypes.INVITED && (
+                      <button
+                        type="button"
+                        onClick={() => reinviteMutation.mutate(member.id)}
+                        aria-label={`Re-invite ${fullName}`}
+                        className="inline-flex h-11 w-11 items-center justify-center rounded-lg border border-border bg-card text-primary hover:bg-accent"
+                      >
+                        <Mail className="w-4 h-4" aria-hidden="true" />
+                      </button>
+                    )}
+                    {isAdmin && (
+                      <button
+                        type="button"
+                        onClick={() => { setDeleteOpen(true); setItemToDelete(member.id); }}
+                        aria-label={`Delete ${fullName}`}
+                        className="inline-flex h-11 w-11 items-center justify-center rounded-lg border border-border bg-card text-red-600 hover:bg-red-50"
+                      >
+                        <Trash2 className="w-4 h-4" aria-hidden="true" />
+                      </button>
+                    )}
+                  </div>
+                </article>
+              );
+            })}
+          </div>
+
+          <div className="hidden md:block bg-card border border-border rounded-xl overflow-x-auto">
+            <table className="min-w-full divide-y divide-border">
+              <thead className="bg-muted/50">
+                <tr>
+                  <th className="px-5 py-3 text-left text-xs font-semibold text-muted-foreground uppercase tracking-wider">Name</th>
+                  <th className="px-5 py-3 text-left text-xs font-semibold text-muted-foreground uppercase tracking-wider">Email</th>
+                  <th className="px-5 py-3 text-left text-xs font-semibold text-muted-foreground uppercase tracking-wider">Country/Province</th>
+                  <th className="px-5 py-3 text-left text-xs font-semibold text-muted-foreground uppercase tracking-wider">Cohort/Track</th>
+                  {isAdmin && <th className="px-5 py-3 text-left text-xs font-semibold text-muted-foreground uppercase tracking-wider">Status</th>}
+                  <th className="px-5 py-3 text-right text-xs font-semibold text-muted-foreground uppercase tracking-wider">Actions</th>
+                </tr>
+              </thead>
+              <tbody className="bg-card divide-y divide-border">
+                {filteredMembers.map((member: Member) => (
+                  <MemberRow
+                    key={member.id}
+                    member={member}
+                    isAdmin={isAdmin}
+                    onDelete={(id) => { setDeleteOpen(true); setItemToDelete(id); }}
+                    onView={handleView}
+                    onEdit={handleEdit}
+                    onMessage={handleMessage}
+                    onReinvite={(id) => reinviteMutation.mutate(id)}
+                  />
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </>
       ) : (
         <EmptyState isFiltered={true} />
       )}
 
       {totalPages > 1 && (
-        <div className="flex items-center justify-between mt-6 px-4 py-3 bg-white rounded-xl shadow-lg">
-          <p className="text-sm text-gray-500">Page <b>{currentPage}</b> of <b>{totalPages}</b></p>
-          <div className="flex items-center gap-1">
-            <button onClick={() => setCurrentPage((p) => Math.max(1, p - 1))} disabled={currentPage === 1} className="px-3 py-1.5 text-sm font-medium text-gray-700 bg-white border border-gray-300 rounded-lg hover:bg-gray-50 disabled:opacity-50">Previous</button>
-            <button onClick={() => setCurrentPage((p) => Math.min(totalPages, p + 1))} disabled={currentPage >= totalPages} className="px-3 py-1.5 text-sm font-medium text-gray-700 bg-white border border-gray-300 rounded-lg hover:bg-gray-50 disabled:opacity-50">Next</button>
+        <div className="flex flex-col sm:flex-row items-center justify-between gap-3 px-4 py-3 bg-card border border-border rounded-xl">
+          <p className="text-sm text-muted-foreground tabular-nums">
+            Page <strong className="text-foreground">{currentPage}</strong> of <strong className="text-foreground">{totalPages}</strong>
+          </p>
+          <div className="flex items-center gap-2 w-full sm:w-auto">
+            <button
+              type="button"
+              onClick={() => setCurrentPage((p) => Math.max(1, p - 1))}
+              disabled={currentPage === 1}
+              className="flex-1 sm:flex-initial min-h-[44px] sm:min-h-[38px] px-4 py-2 text-sm font-medium text-foreground bg-card border border-border rounded-lg hover:bg-accent disabled:opacity-50"
+            >
+              Previous
+            </button>
+            <button
+              type="button"
+              onClick={() => setCurrentPage((p) => Math.min(totalPages, p + 1))}
+              disabled={currentPage >= totalPages}
+              className="flex-1 sm:flex-initial min-h-[44px] sm:min-h-[38px] px-4 py-2 text-sm font-medium text-foreground bg-card border border-border rounded-lg hover:bg-accent disabled:opacity-50"
+            >
+              Next
+            </button>
           </div>
         </div>
       )}

@@ -3,7 +3,7 @@
 import { useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import dayjs from "dayjs";
-import { FiDelete } from "react-icons/fi";
+import { Trash2 } from "lucide-react";
 import { CustomInputError } from "../ui/input-error";
 import { toastError, toastSuccess } from "@/lib/toast";
 import {
@@ -59,15 +59,15 @@ export default function Tracks() {
   };
 
   return (
-    <div className="rounded-2xl border border-border bg-card p-4 shadow-sm sm:p-6">
-      <div className="flex flex-col gap-6 lg:flex-row">
-        <section aria-labelledby="add-track" className="h-fit rounded-xl border border-border bg-background p-5 lg:w-1/3">
-          <h2 id="add-track" className="mb-4 border-b border-border pb-2 text-lg font-semibold text-foreground">
+    <div className="rounded-xl border border-border bg-card p-4 sm:p-5">
+      <div className="flex flex-col gap-5 lg:flex-row">
+        <section aria-labelledby="add-track" className="h-fit rounded-xl border border-border bg-background p-4 sm:p-5 lg:w-1/3">
+          <h2 id="add-track" className="mb-4 border-b border-border pb-2 text-base font-semibold text-foreground">
             Add track
           </h2>
           <form onSubmit={handleSubmit} className="space-y-4" noValidate>
             <div>
-              <label htmlFor="track-name" className="mb-1 block text-sm font-medium text-foreground">
+              <label htmlFor="track-name" className="mb-1.5 block text-sm font-medium text-foreground">
                 Track name
               </label>
               <input
@@ -76,7 +76,7 @@ export default function Tracks() {
                 value={name}
                 onChange={(e) => setName(e.target.value)}
                 aria-invalid={Boolean(error)}
-                className="w-full rounded-lg border border-input bg-background p-2 text-sm text-foreground focus:border-primary focus:outline-none focus:ring-2 focus:ring-ring"
+                className="w-full min-h-[44px] sm:min-h-[40px] rounded-lg border border-input bg-card px-3 py-2 text-sm text-foreground focus:border-primary focus:outline-none focus:ring-2 focus:ring-ring/30"
                 required
               />
               <CustomInputError error={error} />
@@ -84,60 +84,89 @@ export default function Tracks() {
             <button
               type="submit"
               disabled={create.isPending || !name.trim()}
-              className="w-full rounded-lg bg-primary px-4 py-2 font-semibold text-primary-foreground shadow-sm transition hover:bg-brand-800 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 disabled:cursor-not-allowed disabled:opacity-60"
+              className="w-full min-h-[44px] rounded-lg bg-primary px-4 py-2 text-sm font-semibold text-primary-foreground transition hover:bg-primary/90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 disabled:cursor-not-allowed disabled:opacity-60"
             >
               {create.isPending ? "Adding..." : "Add track"}
             </button>
           </form>
         </section>
 
-        <section aria-labelledby="track-list" className="overflow-x-auto rounded-xl border border-border bg-background p-5 lg:w-2/3">
-          <h2 id="track-list" className="mb-4 border-b border-border pb-2 text-lg font-semibold text-foreground">
+        <section aria-labelledby="track-list" className="rounded-xl border border-border bg-background p-4 sm:p-5 lg:w-2/3">
+          <h2 id="track-list" className="mb-4 border-b border-border pb-2 text-base font-semibold text-foreground">
             Tracks
           </h2>
-          <table className="min-w-full divide-y divide-border text-sm">
-            <thead>
-              <tr>
-                <th scope="col" className="px-4 py-3 text-left text-xs font-semibold uppercase tracking-wider text-muted-foreground">Name</th>
-                <th scope="col" className="px-4 py-3 text-left text-xs font-semibold uppercase tracking-wider text-muted-foreground">Created</th>
-                <th scope="col" className="px-4 py-3 text-right text-xs font-semibold uppercase tracking-wider text-muted-foreground">Action</th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-border">
-              {isLoading && (
-                <tr><td colSpan={3} className="px-4 py-6 text-center text-muted-foreground">Loading tracks...</td></tr>
-              )}
-              {isError && (
-                <tr><td colSpan={3} className="px-4 py-6 text-center text-red-600">Failed to load tracks.</td></tr>
-              )}
-              {!isLoading && !isError && tracks.length === 0 && (
-                <tr><td colSpan={3} className="px-4 py-6 text-center italic text-muted-foreground">No tracks found.</td></tr>
-              )}
-              {!isLoading && !isError && tracks.map((track) => {
-                const isDefault = isDefaultReference(track.name);
-                return (
-                  <tr key={track.id}>
-                    <td className="whitespace-nowrap px-4 py-3 font-medium text-foreground">{track.name}</td>
-                    <td className="whitespace-nowrap px-4 py-3 text-muted-foreground">
-                      {track.created_at ? dayjs(track.created_at).format("DD-MM-YYYY") : "—"}
-                    </td>
-                    <td className="whitespace-nowrap px-4 py-3 text-right">
+
+          {isLoading && <p className="py-6 text-center text-sm text-muted-foreground">Loading tracks...</p>}
+          {isError && <p className="py-6 text-center text-sm text-red-600">Failed to load tracks.</p>}
+          {!isLoading && !isError && tracks.length === 0 && (
+            <p className="py-6 text-center text-sm text-muted-foreground">No tracks found.</p>
+          )}
+
+          {!isLoading && !isError && tracks.length > 0 && (
+            <>
+              <div className="space-y-2.5 md:hidden">
+                {tracks.map((track) => {
+                  const isDefault = isDefaultReference(track.name);
+                  return (
+                    <div key={track.id} className="flex items-center justify-between gap-3 rounded-lg border border-border bg-card p-3.5">
+                      <div className="min-w-0">
+                        <p className="text-sm font-semibold text-foreground truncate">{track.name}</p>
+                        <p className="text-[11px] text-muted-foreground mt-0.5 tabular-nums">
+                          {track.created_at ? dayjs(track.created_at).format("DD-MM-YYYY") : "—"}
+                        </p>
+                      </div>
                       <button
                         type="button"
                         onClick={() => remove.mutate(track.id)}
                         disabled={isDefault || remove.isPending}
-                        title={isDefault ? "Cannot delete the default track" : "Delete track"}
-                        className="inline-flex h-9 w-9 items-center justify-center rounded-lg bg-red-600 text-white transition hover:bg-red-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 disabled:cursor-not-allowed disabled:bg-muted disabled:text-muted-foreground"
+                        aria-label={isDefault ? "Default track cannot be deleted" : `Delete ${track.name}`}
+                        className="inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-lg bg-red-600 text-white transition hover:bg-red-700 disabled:cursor-not-allowed disabled:bg-muted disabled:text-muted-foreground"
                       >
-                        <FiDelete className="h-4 w-4" aria-hidden="true" />
-                        <span className="sr-only">Delete {track.name}</span>
+                        <Trash2 className="h-4 w-4" aria-hidden="true" />
                       </button>
-                    </td>
-                  </tr>
-                );
-              })}
-            </tbody>
-          </table>
+                    </div>
+                  );
+                })}
+              </div>
+
+              <div className="hidden md:block overflow-x-auto">
+                <table className="min-w-full divide-y divide-border text-sm">
+                  <thead>
+                    <tr>
+                      <th scope="col" className="px-4 py-3 text-left text-xs font-semibold uppercase tracking-wider text-muted-foreground">Name</th>
+                      <th scope="col" className="px-4 py-3 text-left text-xs font-semibold uppercase tracking-wider text-muted-foreground">Created</th>
+                      <th scope="col" className="px-4 py-3 text-right text-xs font-semibold uppercase tracking-wider text-muted-foreground">Action</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-border">
+                    {tracks.map((track) => {
+                      const isDefault = isDefaultReference(track.name);
+                      return (
+                        <tr key={track.id}>
+                          <td className="whitespace-nowrap px-4 py-3 font-medium text-foreground">{track.name}</td>
+                          <td className="whitespace-nowrap px-4 py-3 text-muted-foreground tabular-nums">
+                            {track.created_at ? dayjs(track.created_at).format("DD-MM-YYYY") : "—"}
+                          </td>
+                          <td className="whitespace-nowrap px-4 py-3 text-right">
+                            <button
+                              type="button"
+                              onClick={() => remove.mutate(track.id)}
+                              disabled={isDefault || remove.isPending}
+                              title={isDefault ? "Cannot delete the default track" : "Delete track"}
+                              aria-label={`Delete ${track.name}`}
+                              className="inline-flex h-9 w-9 items-center justify-center rounded-lg bg-red-600 text-white transition hover:bg-red-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 disabled:cursor-not-allowed disabled:bg-muted disabled:text-muted-foreground"
+                            >
+                              <Trash2 className="h-4 w-4" aria-hidden="true" />
+                            </button>
+                          </td>
+                        </tr>
+                      );
+                    })}
+                  </tbody>
+                </table>
+              </div>
+            </>
+          )}
         </section>
       </div>
     </div>

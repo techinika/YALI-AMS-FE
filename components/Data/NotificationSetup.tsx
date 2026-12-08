@@ -79,17 +79,17 @@ export default function NotificationSetup() {
   };
 
   return (
-    <div className="rounded-2xl border border-border bg-card p-4 shadow-sm sm:p-6">
-      <div className="flex h-[70vh] min-h-[28rem] flex-col gap-6 lg:flex-row">
-        <section aria-labelledby="notification-types" className="shrink-0 overflow-y-auto rounded-xl border border-border bg-background lg:w-1/3">
-          <h2 id="notification-types" className="sticky top-0 z-10 border-b border-border bg-background p-4 text-lg font-semibold text-foreground">
+    <div className="rounded-xl border border-border bg-card p-4 sm:p-5">
+      <div className="flex flex-col gap-5 lg:flex-row lg:h-[68vh] lg:min-h-[28rem]">
+        <section aria-labelledby="notification-types" className="shrink-0 overflow-y-auto max-h-60 lg:max-h-none rounded-xl border border-border bg-background lg:w-1/3">
+          <h2 id="notification-types" className="sticky top-0 z-10 border-b border-border bg-background px-4 py-3 text-base font-semibold text-foreground">
             Notification type
           </h2>
-          <ul className="flex flex-col">
+          <ul className="flex flex-col divide-y divide-border/60">
             {isLoading && <li className="px-4 py-6 text-center text-sm text-muted-foreground">Loading templates...</li>}
             {isError && <li className="px-4 py-6 text-center text-sm text-red-600">Failed to load templates.</li>}
             {!isLoading && !isError && templates.length === 0 && (
-              <li className="px-4 py-6 text-center text-sm italic text-muted-foreground">No notification templates found.</li>
+              <li className="px-4 py-6 text-center text-sm text-muted-foreground">No notification templates found.</li>
             )}
             {!isLoading &&
               !isError &&
@@ -101,11 +101,11 @@ export default function NotificationSetup() {
                       type="button"
                       onClick={() => setSelectedId(template.id)}
                       aria-current={active ? "true" : undefined}
-                      className={`w-full border-b border-l-4 border-border px-4 py-3 text-left transition last:border-b-0 ${
-                        active ? "border-l-primary bg-brand-50 font-semibold" : "hover:bg-muted/50"
+                      className={`w-full min-h-[52px] px-4 py-3 text-left transition ${
+                        active ? "bg-primary/10 font-semibold text-primary" : "hover:bg-accent"
                       }`}
                     >
-                      <span className="mb-1 block text-xs text-primary">
+                      <span className="mb-0.5 block text-[11px] text-primary">
                         {template.updated_at ? dayjs(template.updated_at).fromNow() : "Never updated"}
                       </span>
                       <span className="block text-sm capitalize text-foreground">{template.usage}</span>
@@ -116,9 +116,9 @@ export default function NotificationSetup() {
           </ul>
         </section>
 
-        <section aria-labelledby="notification-editor" className="flex flex-col rounded-xl border border-border bg-background lg:w-2/3">
-          <div className="sticky top-0 z-10 flex items-center justify-between gap-3 border-b border-border bg-background p-4">
-            <h2 id="notification-editor" className="text-lg font-semibold capitalize text-foreground">
+        <section aria-labelledby="notification-editor" className="flex flex-1 flex-col rounded-xl border border-border bg-background lg:w-2/3">
+          <div className="flex flex-wrap items-center justify-between gap-3 border-b border-border bg-background px-4 py-3">
+            <h2 id="notification-editor" className="text-base font-semibold capitalize text-foreground">
               {selected?.usage ?? "No notification selected"}
             </h2>
             <Button size="md" onClick={handleSubmit} disabled={update.isPending || !selected}>
@@ -127,18 +127,18 @@ export default function NotificationSetup() {
           </div>
 
           {selected ? (
-            <div className="flex-1 overflow-y-auto p-5">
-              <div className="mb-6">
-                <label htmlFor="notification-message" className="mb-2 block text-sm font-semibold text-foreground">
+            <div className="flex-1 overflow-y-auto p-4 sm:p-5 space-y-5">
+              <div>
+                <p className="mb-2 text-sm font-semibold text-foreground">
                   Message
-                </label>
+                </p>
                 <RichTextEditor message={message} setMessage={setMessage} />
               </div>
               <fieldset>
                 <legend className="mb-2 block text-sm font-semibold text-foreground">Actions</legend>
-                <div className="flex flex-wrap gap-4 rounded-lg border border-border bg-muted/40 p-3">
+                <div className="flex flex-wrap gap-4 rounded-lg border border-border bg-muted/40 p-3.5">
                   {actionOptions.map((action) => (
-                    <div key={action.id} className="flex items-center">
+                    <label key={action.id} htmlFor={`action-${action.id}`} className="inline-flex min-h-[36px] items-center gap-2 cursor-pointer text-sm text-foreground">
                       <input
                         type="checkbox"
                         id={`action-${action.id}`}
@@ -148,16 +148,14 @@ export default function NotificationSetup() {
                         onChange={(e) => onActionChange(e, action.id)}
                         className="h-4 w-4 rounded border-input text-primary focus:ring-ring"
                       />
-                      <label htmlFor={`action-${action.id}`} className="ml-2 text-sm text-foreground">
-                        {action.action}
-                      </label>
-                    </div>
+                      <span>{action.action}</span>
+                    </label>
                   ))}
                 </div>
               </fieldset>
             </div>
           ) : (
-            <div className="flex flex-1 items-center justify-center p-10 text-center text-sm italic text-muted-foreground">
+            <div className="flex flex-1 items-center justify-center p-10 text-center text-sm text-muted-foreground">
               Select a notification type to edit its content and actions.
             </div>
           )}

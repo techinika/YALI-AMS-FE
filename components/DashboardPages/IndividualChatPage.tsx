@@ -14,6 +14,7 @@ import {
   Settings,
   User,
   Users,
+  X,
 } from "lucide-react";
 import { PageHeader } from "../parts/PageHeader";
 import { useCurrentUser } from "@/lib/data/use-current-user";
@@ -31,8 +32,6 @@ import { toastError } from "@/lib/toast";
 
 dayjs.extend(relativeTime);
 
-const COMMUNITY_FALLBACK_ID = "00000000-0000-0000-0000-000000000001";
-
 type ProfileLite = {
   id: string;
   first_name: string | null;
@@ -43,6 +42,12 @@ type ProfileLite = {
 function fullName(profile?: ProfileLite | null) {
   if (!profile) return "Unknown member";
   return [profile.first_name, profile.last_name].filter(Boolean).join(" ") || "Unknown member";
+}
+
+function conversationTitle(conversation: ConversationSummary) {
+  if (conversation.type === "community") return "Community chat";
+  if (conversation.peer) return fullName(conversation.peer);
+  return conversation.name || "Conversation";
 }
 
 function Avatar({ name, src }: { name: string; src?: string | null }) {
@@ -76,15 +81,23 @@ export default function IndividualChatPage() {
 
   const initialRecipient = searchParams.get("rid") ?? "all";
   const [currentId, setCurrentId] = useState(initialRecipient);
+  const [mobileView, setMobileView] = useState<"list" | "thread">(
+    initialRecipient !== "all" ? "thread" : "list"
+  );
   const [chatSearch, setChatSearch] = useState("");
   const [userSearch, setUserSearch] = useState("");
   const [messageSearch, setMessageSearch] = useState("");
+  const [showMobileMsgSearch, setShowMobileMsgSearch] = useState(false);
   const [draft, setDraft] = useState("");
   const endRef = useRef<HTMLDivElement>(null);
   const lastMessageId = useRef<string | null>(null);
 
   useEffect(() => {
-    setCurrentId(searchParams.get("rid") ?? "all");
+    const rid = searchParams.get("rid") ?? "all";
+    setCurrentId(rid);
+    if (rid !== "all") {
+      setMobileView("thread");
+    }
   }, [searchParams]);
 
   const { data: conversations = [], isLoading: loadingConversations } = useQuery({
@@ -149,13 +162,12 @@ export default function IndividualChatPage() {
     },
   });
 
-  // Realtime updates for the open conversation.
   useEffect(() => {
     if (!activeConversation?.id) return;
     const unsubscribe = subscribeToConversation(activeConversation.id, (incoming) => {
       qc.setQueryData<ChatMessage[]>(["chat", "messages", activeConversation.id], (prev) => {
         if (!prev) return [incoming];
-        if (prev.some((m) => m.id === incoming.id || m.content === incoming.content && m.sender_id === incoming.sender_id)) return prev;
+        if (prev.some((m) => m.id === incoming.id || (m.content === incoming.content && m.sender_id === incoming.sender_id))) return prev;
         return [...prev, incoming];
       });
     });
@@ -170,7 +182,9 @@ export default function IndividualChatPage() {
   const filteredConversations = useMemo(() => {
     const term = chatSearch.trim().toLowerCase();
     if (!term) return directConversations;
-    return directConversations.filter((c) => (c.name ?? "Community chat").toLowerCase().includes(term));
+    return directConversations.filter((c) =>
+      conversationTitle(c).toLowerCase().includes(term)
+    );
   }, [directConversations, chatSearch]);
 
   const displayedMessages = useMemo(() => {
@@ -194,6 +208,7 @@ export default function IndividualChatPage() {
         const conversationId = await getOrCreateDirectConversation(otherUserId);
         setUserSearch("");
         setCurrentId(conversationId);
+        setMobileView("thread");
         router.push(`${pathname}?rid=${conversationId}`);
         await qc.invalidateQueries({ queryKey: ["chat", "conversations"] });
       } catch (error) {
@@ -211,19 +226,20 @@ export default function IndividualChatPage() {
     send.mutate(body);
   };
 
-  const peerName = activeConversation?.peer
-    ? fullName(activeConversation.peer)
-    : activeConversation?.name || "Conversation";
-  const title = currentId === "all" ? "Community chat" : peerName;
+  const title = activeConversation
+    ? conversationTitle(activeConversation)
+    : currentId === "all"
+      ? "Community chat"
+      : "Conversation";
   const subtitle =
-    currentId === "all"
+    currentId === "all" || activeConversation?.type === "community"
       ? `${activeConversation?.member_count ?? 0} members`
       : activeConversation?.type === "group"
         ? `${activeConversation.member_count} members`
         : "Direct message";
 
   return (
-    <div className="mx-auto flex max-w-7xl flex-col gap-4">
+    <div className="flex flex-col gap-4">
       <PageHeader
         title="Conversations"
         description="Chat with the community and message members privately."
@@ -234,16 +250,16 @@ export default function IndividualChatPage() {
         disabled={false}
       />
 
-      <div className="flex min-h-[75vh] flex-col overflow-hidden rounded-2xl border border-border bg-card shadow-sm lg:flex-row">
+      <div className="flex h-[calc(100dvh-13.5rem)] min-h-[460px] md:h-[75vh] flex-col overflow-hidden rounded-xl border border-border bg-card md:flex-row">
         <aside
           aria-label="Conversations"
-          className={`w-full shrink-0 flex-col border-b border-border lg:flex lg:w-80 lg:border-b-0 lg:border-r ${
-            currentId === "all" ? "hidden lg:flex" : "hidden md:flex"
+          className={`w-full shrink-0 flex-col border-b border-border md:flex md:w-80 md:border-b-0 md:border-r ${
+            mobileView === "list" ? "flex flex-1 md:flex-initial" : "hidden"
           }`}
         >
-          <div className="border-b border-border bg-primary p-4">
-            <h2 className="flex items-center text-lg font-semibold text-primary-foreground">
-              <MessageSquare className="mr-2 h-5 w-5" aria-hidden="true" />
+          <div className="border-b border-border bg-primary px-4 py-3.5">
+            <h2 className="flex items-center text-base font-semibold text-primary-foreground">
+              <MessageSquare className="mr-2 h-4 w-4" aria-hidden="true" />
               Chats
             </h2>
           </div>
@@ -257,7 +273,7 @@ export default function IndividualChatPage() {
                 onChange={(e) => setChatSearch(e.target.value)}
                 placeholder="Search chats..."
                 aria-label="Search chats"
-                className="w-full rounded-lg border border-input bg-background py-2 pl-10 pr-3 text-sm text-foreground focus:border-primary focus:outline-none focus:ring-2 focus:ring-ring"
+                className="w-full min-h-[42px] rounded-lg border border-input bg-background py-2 pl-9 pr-3 text-sm text-foreground focus:border-primary focus:outline-none focus:ring-2 focus:ring-ring/30"
               />
             </div>
             <div className="relative">
@@ -268,7 +284,7 @@ export default function IndividualChatPage() {
                 onChange={(e) => setUserSearch(e.target.value)}
                 placeholder="Start a chat with a member..."
                 aria-label="Find a member to message"
-                className="w-full rounded-lg border border-input bg-background py-2 pl-10 pr-3 text-sm text-foreground focus:border-primary focus:outline-none focus:ring-2 focus:ring-ring"
+                className="w-full min-h-[42px] rounded-lg border border-input bg-background py-2 pl-9 pr-3 text-sm text-foreground focus:border-primary focus:outline-none focus:ring-2 focus:ring-ring/30"
               />
               {userSearch.trim().length > 0 && (
                 <div className="absolute left-0 right-0 top-full z-20 mt-1 max-h-56 overflow-y-auto rounded-lg border border-border bg-popover shadow-lg">
@@ -281,7 +297,7 @@ export default function IndividualChatPage() {
                       key={member.id}
                       type="button"
                       onClick={() => startDirectChat(member.id)}
-                      className="flex w-full items-center gap-3 p-3 text-left transition hover:bg-accent focus-visible:bg-accent focus-visible:outline-none"
+                      className="flex min-h-[48px] w-full items-center gap-3 px-3 py-2 text-left transition hover:bg-accent focus-visible:bg-accent focus-visible:outline-none"
                     >
                       <Avatar name={fullName(member)} src={member.avatar_path} />
                       <span className="truncate text-sm font-medium text-foreground">{fullName(member)}</span>
@@ -292,14 +308,14 @@ export default function IndividualChatPage() {
             </div>
           </div>
 
-          <ul className="flex-1 overflow-y-auto">
+          <ul className="flex-1 overflow-y-auto divide-y divide-border/60">
             {loadingConversations && <li className="p-4 text-center text-sm text-muted-foreground">Loading chats...</li>}
             {!loadingConversations && filteredConversations.length === 0 && (
-              <li className="p-4 text-center text-sm text-muted-foreground">No conversations yet.</li>
+              <li className="p-6 text-center text-sm text-muted-foreground">No conversations yet.</li>
             )}
             {filteredConversations.map((conversation) => {
               const active = currentId === conversation.id || (currentId === "all" && conversation.type === "community");
-              const label = conversation.type === "community" ? "Community chat" : conversation.name || "Conversation";
+              const label = conversationTitle(conversation);
               return (
                 <li key={conversation.id}>
                   <button
@@ -307,16 +323,19 @@ export default function IndividualChatPage() {
                     onClick={() => {
                       const rid = conversation.type === "community" ? "all" : conversation.id;
                       setCurrentId(rid);
+                      setMobileView("thread");
                       router.push(rid === "all" ? pathname : `${pathname}?rid=${rid}`);
                     }}
                     aria-current={active ? "true" : undefined}
-                    className={`flex w-full items-start gap-3 border-b border-l-4 border-border p-3 text-left transition last:border-b-0 ${
-                      active ? "border-l-primary bg-brand-50" : "hover:bg-accent"
+                    className={`flex min-h-[60px] w-full items-center gap-3 px-3.5 py-3 text-left transition ${
+                      active ? "bg-primary/10" : "hover:bg-accent"
                     }`}
                   >
-                    <span className="pt-1">
+                    <span className="shrink-0">
                       {conversation.type === "community" ? (
-                        <Users className="h-5 w-5 text-primary" aria-hidden="true" />
+                        <span className={`flex h-9 w-9 items-center justify-center rounded-full ${active ? "bg-primary text-primary-foreground" : "bg-muted text-primary"}`}>
+                          <Users className="h-4 w-4" aria-hidden="true" />
+                        </span>
                       ) : (
                         <Avatar name={label} src={conversation.peer?.avatar_path} />
                       )}
@@ -334,47 +353,77 @@ export default function IndividualChatPage() {
           </ul>
         </aside>
 
-        <section aria-label="Messages" className={`min-w-0 flex-1 flex-col ${currentId === "all" ? "hidden md:flex" : "flex"}`}>
-          <header className="flex shrink-0 items-center justify-between gap-3 border-b border-border bg-card p-4">
-            <div className="flex min-w-0 items-center gap-3">
-              <button
-                type="button"
-                onClick={() => {
-                  setCurrentId("all");
-                  router.push(pathname);
-                }}
-                className="rounded-md p-1 text-primary transition hover:bg-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring md:hidden"
-                aria-label="Back to conversations"
-              >
-                <ChevronLeft className="h-6 w-6" aria-hidden="true" />
-              </button>
-              <div className="min-w-0">
-                <h2 className="truncate text-lg font-bold text-foreground">{title}</h2>
-                <p className="text-sm text-muted-foreground">{subtitle}</p>
+        <section
+          aria-label="Messages"
+          className={`min-w-0 flex-1 flex-col ${
+            mobileView === "thread" ? "flex" : "hidden md:flex"
+          }`}
+        >
+          <header className="flex shrink-0 flex-col gap-2 border-b border-border bg-card px-3.5 py-3 sm:px-4">
+            <div className="flex items-center justify-between gap-2">
+              <div className="flex min-w-0 items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => setMobileView("list")}
+                  className="inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-lg text-primary transition hover:bg-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring md:hidden"
+                  aria-label="Back to conversations"
+                >
+                  <ChevronLeft className="h-5 w-5" aria-hidden="true" />
+                </button>
+                <div className="min-w-0">
+                  <h2 className="truncate text-base sm:text-lg font-bold text-foreground">{title}</h2>
+                  <p className="text-xs text-muted-foreground tabular-nums">{subtitle}</p>
+                </div>
+              </div>
+
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => setShowMobileMsgSearch((prev) => !prev)}
+                  className="inline-flex h-10 w-10 items-center justify-center rounded-lg text-muted-foreground hover:bg-accent sm:hidden"
+                  aria-label="Toggle message search"
+                  aria-expanded={showMobileMsgSearch}
+                >
+                  {showMobileMsgSearch ? <X className="h-4 w-4" /> : <Search className="h-4 w-4" />}
+                </button>
+                <div className="relative hidden w-56 sm:block">
+                  <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" aria-hidden="true" />
+                  <input
+                    type="search"
+                    value={messageSearch}
+                    onChange={(e) => setMessageSearch(e.target.value)}
+                    placeholder="Search messages..."
+                    aria-label="Search messages"
+                    className="w-full min-h-[38px] rounded-lg border border-input bg-muted/40 py-1.5 pl-9 pr-3 text-sm text-foreground focus:border-primary focus:outline-none focus:ring-2 focus:ring-ring/30"
+                  />
+                </div>
               </div>
             </div>
-            <div className="relative hidden w-56 sm:block">
-              <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" aria-hidden="true" />
-              <input
-                type="search"
-                value={messageSearch}
-                onChange={(e) => setMessageSearch(e.target.value)}
-                placeholder="Search messages..."
-                aria-label="Search messages"
-                className="w-full rounded-lg border border-input bg-muted/40 py-2 pl-10 pr-3 text-sm text-foreground focus:border-primary focus:outline-none focus:ring-2 focus:ring-ring"
-              />
-            </div>
+
+            {showMobileMsgSearch && (
+              <div className="relative sm:hidden">
+                <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" aria-hidden="true" />
+                <input
+                  type="search"
+                  value={messageSearch}
+                  onChange={(e) => setMessageSearch(e.target.value)}
+                  placeholder="Search messages..."
+                  aria-label="Search messages"
+                  className="w-full min-h-[42px] rounded-lg border border-input bg-muted/40 py-2 pl-9 pr-3 text-sm text-foreground focus:border-primary focus:outline-none focus:ring-2 focus:ring-ring/30"
+                />
+              </div>
+            )}
           </header>
 
-          <div className="flex-1 space-y-4 overflow-y-auto bg-muted/30 p-4 sm:p-6">
+          <div className="flex-1 space-y-4 overflow-y-auto bg-muted/25 p-3.5 sm:p-5">
             {loadingMessages && (
               <p className="flex items-center justify-center gap-2 py-10 text-sm text-muted-foreground">
                 <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" /> Loading messages...
               </p>
             )}
             {!loadingMessages && displayedMessages.length === 0 && (
-              <div className="flex h-full flex-col items-center justify-center gap-3 p-10 text-center text-muted-foreground">
-                <MessageSquare className="h-10 w-10 text-primary/40" aria-hidden="true" />
+              <div className="flex h-full flex-col items-center justify-center gap-2.5 p-8 text-center text-muted-foreground">
+                <MessageSquare className="h-9 w-9 text-primary/40" aria-hidden="true" />
                 <p className="text-sm">{messageSearch ? "No messages match your search." : "No messages yet. Send one to start the conversation."}</p>
               </div>
             )}
@@ -383,18 +432,18 @@ export default function IndividualChatPage() {
                 const mine = message.sender_id === user?.id;
                 const name = mine ? "You" : fullName(message.sender);
                 return (
-                  <article key={message.id} className={`flex w-full gap-3 ${mine ? "justify-end" : "justify-start"}`}>
+                  <article key={message.id} className={`flex w-full gap-2.5 ${mine ? "justify-end" : "justify-start"}`}>
                     {!mine && <Avatar name={name} src={message.sender?.avatar_path} />}
-                    <div className={`flex max-w-[85%] flex-col sm:max-w-lg ${mine ? "items-end" : "items-start"}`}>
+                    <div className={`flex max-w-[82%] flex-col sm:max-w-lg ${mine ? "items-end" : "items-start"}`}>
                       {!mine && currentId === "all" && <span className="mb-1 text-xs font-semibold text-primary">{name}</span>}
                       <p
-                        className={`whitespace-pre-wrap break-words rounded-2xl px-4 py-2 text-sm shadow-sm ${
-                          mine ? "rounded-br-none bg-primary text-primary-foreground" : "rounded-tl-none border border-border bg-card text-foreground"
+                        className={`whitespace-pre-wrap break-words rounded-2xl px-3.5 py-2 text-sm ${
+                          mine ? "rounded-br-sm bg-primary text-primary-foreground" : "rounded-tl-sm border border-border bg-card text-foreground"
                         }`}
                       >
                         {message.content}
                       </p>
-                      <time dateTime={message.created_at} className="mt-1 text-xs text-muted-foreground">
+                      <time dateTime={message.created_at} className="mt-1 text-[11px] text-muted-foreground">
                         {dayjs(message.created_at).fromNow()}
                       </time>
                     </div>
@@ -405,7 +454,7 @@ export default function IndividualChatPage() {
             <div ref={endRef} />
           </div>
 
-          <form onSubmit={handleSubmit} className="flex shrink-0 items-center gap-3 border-t border-border bg-card p-4">
+          <form onSubmit={handleSubmit} className="flex shrink-0 items-center gap-2.5 border-t border-border bg-card p-3 sm:p-4">
             <label htmlFor="message-draft" className="sr-only">
               Message
             </label>
@@ -415,12 +464,12 @@ export default function IndividualChatPage() {
               onChange={(e) => setDraft(e.target.value)}
               placeholder={`Message ${title}...`}
               autoComplete="off"
-              className="flex-1 rounded-xl border border-input bg-background p-3 text-sm text-foreground focus:border-primary focus:outline-none focus:ring-2 focus:ring-ring"
+              className="flex-1 min-h-[44px] rounded-xl border border-input bg-background px-3.5 py-2 text-sm text-foreground focus:border-primary focus:outline-none focus:ring-2 focus:ring-ring/30"
             />
             <button
               type="submit"
               disabled={!draft.trim() || send.isPending || !activeConversation}
-              className="rounded-xl bg-primary p-3 text-primary-foreground shadow-sm transition hover:bg-brand-800 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 disabled:cursor-not-allowed disabled:opacity-50"
+              className="inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-primary text-primary-foreground transition hover:bg-primary/90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 disabled:cursor-not-allowed disabled:opacity-50"
               aria-label="Send message"
             >
               {send.isPending ? <Loader2 className="h-5 w-5 animate-spin" aria-hidden="true" /> : <Send className="h-5 w-5" aria-hidden="true" />}

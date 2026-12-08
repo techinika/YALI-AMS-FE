@@ -1,23 +1,22 @@
-import { MdPeopleOutline, MdSentimentDissatisfied } from "react-icons/md";
+import { SearchX, Users } from "lucide-react";
 
 export const EmptyState = ({ isFiltered }: { isFiltered: boolean }) => (
-  <div className="flex flex-col items-center justify-center p-12 bg-gray-50 rounded-xl border-2 border-dashed border-gray-200 text-gray-500 mt-3">
+  <div className="flex flex-col items-center justify-center px-6 py-10 sm:p-12 bg-muted/40 rounded-xl border border-dashed border-border text-muted-foreground mt-3">
     {isFiltered ? (
       <>
-        <MdSentimentDissatisfied className="w-12 h-12 mb-4" />
-        <h3 className="text-xl font-semibold mb-2">No Members Found</h3>
-        <p className="text-center max-w-sm">
+        <SearchX className="w-10 h-10 mb-3 text-muted-foreground" aria-hidden="true" />
+        <h3 className="text-lg font-semibold text-foreground mb-1.5">No Members Found</h3>
+        <p className="text-sm text-center max-w-sm">
           Your current search or filter criteria returned no results. Try
           adjusting your filters or clearing the search bar.
         </p>
       </>
     ) : (
       <>
-        <MdPeopleOutline className="w-12 h-12 mb-4" />
-        <h3 className="text-xl font-semibold mb-2">Member List is Empty</h3>
-        <p className="text-center max-w-sm">
-          It looks like no users have been added yet. Click the &ldquo;Invite New
-          User&rdquo; button above to get started!
+        <Users className="w-10 h-10 mb-3 text-muted-foreground" aria-hidden="true" />
+        <h3 className="text-lg font-semibold text-foreground mb-1.5">Member List is Empty</h3>
+        <p className="text-sm text-center max-w-sm">
+          It looks like no users have been added yet. Use Invite New User to get started.
         </p>
       </>
     )}

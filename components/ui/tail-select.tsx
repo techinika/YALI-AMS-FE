@@ -1,4 +1,22 @@
-import React from "react";
+import React, { useId } from "react";
+
+interface SelectOption {
+  id?: string;
+  name: string;
+}
+
+interface TailwindSelectProps {
+  id?: string;
+  label: string;
+  value: string;
+  onChange: (e: React.ChangeEvent<HTMLSelectElement>) => void;
+  options: SelectOption[];
+  placeholder?: string;
+  required?: boolean;
+  error?: boolean;
+  helperText?: string;
+  disabled?: boolean;
+}
 
 export const TailwindSelect = React.memo(
   ({
@@ -12,44 +30,53 @@ export const TailwindSelect = React.memo(
     error,
     helperText,
     disabled = false,
-  }: any) => (
-    <div className="flex flex-col w-full">
-      <label htmlFor={id} className="text-sm font-medium text-gray-700 mb-1">
-        {label} {required && <span className="text-red-500">*</span>}
-      </label>
-      <select
-        id={id}
-        value={value}
-        onChange={onChange}
-        required={required}
-        disabled={disabled}
-        className={`w-full p-2 border ${
-          error ? "border-red-500" : "border-gray-300"
-        } bg-white rounded-md focus:ring-primary focus:border-primary ${
-          disabled ? "bg-gray-100 cursor-not-allowed" : ""
-        }`}
-      >
-        <option value="" disabled>
-          {placeholder || `${label}`}
-        </option>
-        {options.map((option: any) => (
-          <option
-            key={option.id || option.name}
-            value={option.id || option.name}
-          >
-            {option.name}
-          </option>
-        ))}
-      </select>
-      {helperText && (
-        <p
-          className={`text-xs mt-1 ${error ? "text-red-500" : "text-gray-500"}`}
+  }: TailwindSelectProps) => {
+    const generatedId = useId();
+    const selectId = id || generatedId;
+    const helperId = helperText ? `${selectId}-helper` : undefined;
+
+    return (
+      <div className="flex flex-col w-full">
+        <label htmlFor={selectId} className="text-sm font-medium text-foreground mb-1.5">
+          {label} {required && <span className="text-red-500" aria-hidden="true">*</span>}
+        </label>
+        <select
+          id={selectId}
+          value={value}
+          onChange={onChange}
+          required={required}
+          disabled={disabled}
+          aria-invalid={error || undefined}
+          aria-describedby={helperId}
+          className={`w-full min-h-[44px] sm:min-h-[40px] px-3 py-2 text-sm text-foreground border ${
+            error ? "border-red-500 focus:ring-red-500/30" : "border-input focus:ring-ring/30 focus:border-primary"
+          } bg-card rounded-lg focus:outline-none focus:ring-2 transition-colors ${
+            disabled ? "bg-muted text-muted-foreground cursor-not-allowed" : ""
+          }`}
         >
-          {helperText}
-        </p>
-      )}
-    </div>
-  )
+          <option value="" disabled>
+            {placeholder || `Select ${label}`}
+          </option>
+          {options.map((option) => (
+            <option
+              key={option.id || option.name}
+              value={option.id || option.name}
+            >
+              {option.name}
+            </option>
+          ))}
+        </select>
+        {helperText && (
+          <p
+            id={helperId}
+            className={`text-xs mt-1.5 ${error ? "text-red-600" : "text-muted-foreground"}`}
+          >
+            {helperText}
+          </p>
+        )}
+      </div>
+    );
+  }
 );
 
 TailwindSelect.displayName = "TailwindSelect";

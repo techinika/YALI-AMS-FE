@@ -2,7 +2,7 @@
 
 import { useEffect, useMemo, useState } from "react";
 import { useMutation, useQuery } from "@tanstack/react-query";
-import { Search, X } from "lucide-react";
+import { Check, Search, X } from "lucide-react";
 import { createGroupConversation } from "@/lib/data/chat";
 import { listProfiles } from "@/lib/data/profiles";
 import { toastError, toastSuccess } from "@/lib/toast";
@@ -39,6 +39,19 @@ function CreateGroupChat({
     setSelected(members.map((m) => m.id));
   }, [members]);
 
+  useEffect(() => {
+    const handler = (e: KeyboardEvent) => {
+      if (e.key === "Escape") setShowCreateModal(false);
+    };
+    const prevOverflow = document.body.style.overflow;
+    document.body.style.overflow = "hidden";
+    window.addEventListener("keydown", handler);
+    return () => {
+      document.body.style.overflow = prevOverflow;
+      window.removeEventListener("keydown", handler);
+    };
+  }, [setShowCreateModal]);
+
   const { data: directory = [] } = useQuery({
     queryKey: ["chat", "directory", "group", search],
     enabled: search.trim().length > 0,
@@ -70,21 +83,35 @@ function CreateGroupChat({
   });
 
   return (
-    <div className="fixed inset-0 z-[110] flex items-center justify-center bg-black/50 p-4" role="dialog" aria-modal="true" aria-labelledby="create-group-title">
-      <div className="w-full max-w-lg overflow-hidden rounded-2xl bg-card shadow-2xl">
-        <div className="flex items-start justify-between border-b border-border p-5">
+    <div
+      className="fixed inset-0 z-[110] flex items-end sm:items-center justify-center bg-black/50 p-0 sm:p-4"
+      role="dialog"
+      aria-modal="true"
+      aria-labelledby="create-group-title"
+      onClick={() => setShowCreateModal(false)}
+    >
+      <div
+        className="flex max-h-[90dvh] w-full sm:max-w-lg flex-col overflow-hidden rounded-t-2xl sm:rounded-2xl border border-border bg-card shadow-xl"
+        onClick={(e) => e.stopPropagation()}
+      >
+        <div className="flex shrink-0 items-start justify-between border-b border-border px-5 py-4">
           <div>
-            <h3 id="create-group-title" className="text-lg font-bold text-foreground">New group</h3>
+            <h3 id="create-group-title" className="text-base font-bold text-foreground">New group</h3>
             <p className="text-xs text-muted-foreground">Bring members together around shared interests.</p>
           </div>
-          <button type="button" onClick={() => setShowCreateModal(false)} className="rounded-full p-2 text-muted-foreground transition hover:bg-accent" aria-label="Close">
+          <button
+            type="button"
+            onClick={() => setShowCreateModal(false)}
+            className="inline-flex h-11 w-11 items-center justify-center rounded-lg text-muted-foreground transition hover:bg-accent"
+            aria-label="Close"
+          >
             <X className="h-5 w-5" aria-hidden="true" />
           </button>
         </div>
 
-        <div className="space-y-5 p-5">
+        <div className="flex-1 overflow-y-auto space-y-5 p-5">
           <div>
-            <label htmlFor="group-name" className="mb-2 block text-xs font-bold uppercase tracking-wider text-muted-foreground">
+            <label htmlFor="group-name" className="mb-1.5 block text-xs font-semibold uppercase tracking-wider text-muted-foreground">
               Group name
             </label>
             <input
@@ -92,29 +119,29 @@ function CreateGroupChat({
               value={name}
               onChange={(e) => setName(e.target.value)}
               placeholder="e.g. Next-Gen SaaS Founders"
-              className="w-full rounded-xl border border-input bg-background px-4 py-2.5 text-sm text-foreground focus:border-primary focus:outline-none focus:ring-2 focus:ring-ring"
+              className="w-full min-h-[44px] rounded-lg border border-input bg-background px-3.5 py-2 text-sm text-foreground focus:border-primary focus:outline-none focus:ring-2 focus:ring-ring/30"
             />
           </div>
 
           <div>
-            <div className="mb-2 flex items-center justify-between">
-              <label htmlFor="group-member-search" className="text-xs font-bold uppercase tracking-wider text-muted-foreground">
+            <div className="mb-1.5 flex items-center justify-between">
+              <label htmlFor="group-member-search" className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">
                 Members
               </label>
-              <span className="rounded-full bg-brand-100 px-2 py-0.5 text-[10px] font-bold text-primary">{selected.length} selected</span>
+              <span className="text-xs font-semibold text-primary tabular-nums">{selected.length} selected</span>
             </div>
-            <div className="relative mb-2">
+            <div className="relative mb-2.5">
               <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" aria-hidden="true" />
               <input
                 id="group-member-search"
                 value={search}
                 onChange={(e) => setSearch(e.target.value)}
                 placeholder="Search members..."
-                className="w-full rounded-xl border border-input bg-background py-2 pl-10 pr-3 text-sm text-foreground focus:border-primary focus:outline-none focus:ring-2 focus:ring-ring"
+                className="w-full min-h-[44px] rounded-lg border border-input bg-background py-2 pl-10 pr-3 text-sm text-foreground focus:border-primary focus:outline-none focus:ring-2 focus:ring-ring/30"
               />
             </div>
-            <ul className="max-h-48 space-y-2 overflow-y-auto pr-1">
-              {candidates.length === 0 && <li className="py-3 text-center text-xs italic text-muted-foreground">No members found.</li>}
+            <ul className="max-h-52 space-y-2 overflow-y-auto pr-1">
+              {candidates.length === 0 && <li className="py-3 text-center text-xs text-muted-foreground">No members found.</li>}
               {candidates.map((member) => {
                 const isSelected = selected.includes(member.id);
                 return (
@@ -123,16 +150,16 @@ function CreateGroupChat({
                       type="button"
                       onClick={() => setSelected((prev) => (isSelected ? prev.filter((id) => id !== member.id) : [...prev, member.id]))}
                       aria-pressed={isSelected}
-                      className={`flex w-full items-center gap-3 rounded-xl border p-3 text-left transition ${
-                        isSelected ? "border-primary bg-brand-50" : "border-border hover:bg-accent"
+                      className={`flex min-h-[48px] w-full items-center gap-3 rounded-lg border px-3 py-2 text-left transition ${
+                        isSelected ? "border-primary bg-primary/5" : "border-border hover:bg-accent"
                       }`}
                     >
-                      <span className="flex h-8 w-8 items-center justify-center rounded-full bg-primary text-[10px] font-bold text-primary-foreground" aria-hidden="true">
+                      <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-primary text-xs font-bold text-primary-foreground" aria-hidden="true">
                         {memberName(member).charAt(0)}
                       </span>
-                      <span className="flex-1 text-xs font-semibold text-foreground">{memberName(member)}</span>
-                      <span className={`flex h-5 w-5 items-center justify-center rounded-full border text-[10px] ${isSelected ? "border-primary bg-primary text-primary-foreground" : "border-border"}`} aria-hidden="true">
-                        {isSelected ? "✓" : ""}
+                      <span className="flex-1 truncate text-sm font-medium text-foreground">{memberName(member)}</span>
+                      <span className={`flex h-5 w-5 shrink-0 items-center justify-center rounded-full border ${isSelected ? "border-primary bg-primary text-primary-foreground" : "border-border"}`} aria-hidden="true">
+                        {isSelected && <Check className="h-3 w-3" />}
                       </span>
                     </button>
                   </li>
@@ -142,15 +169,19 @@ function CreateGroupChat({
           </div>
         </div>
 
-        <div className="flex items-center justify-end gap-3 border-t border-border p-5">
-          <button type="button" onClick={() => setShowCreateModal(false)} className="rounded-xl border border-border px-4 py-2 text-xs font-bold text-muted-foreground transition hover:bg-accent">
+        <div className="flex shrink-0 flex-col-reverse sm:flex-row sm:items-center sm:justify-end gap-2.5 border-t border-border px-5 py-4">
+          <button
+            type="button"
+            onClick={() => setShowCreateModal(false)}
+            className="min-h-[44px] rounded-lg border border-border px-4 py-2 text-sm font-semibold text-foreground transition hover:bg-accent"
+          >
             Cancel
           </button>
           <button
             type="button"
             onClick={() => create.mutate()}
             disabled={!name.trim() || create.isPending}
-            className="rounded-xl bg-primary px-6 py-2 text-xs font-bold text-primary-foreground shadow-sm transition hover:bg-brand-800 disabled:cursor-not-allowed disabled:opacity-50"
+            className="min-h-[44px] rounded-lg bg-primary px-5 py-2 text-sm font-semibold text-primary-foreground transition hover:bg-primary/90 disabled:cursor-not-allowed disabled:opacity-50"
           >
             {create.isPending ? "Creating..." : "Create group"}
           </button>

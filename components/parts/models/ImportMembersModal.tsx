@@ -2,9 +2,8 @@
 
 import { importMembers, type NewMemberInput } from "@/lib/data/members-admin";
 import { toastError, toastSuccess } from "@/lib/toast";
-import React, { useState, ChangeEvent, useMemo } from "react";
-import { MdClose, MdUpload, MdCloudUpload, MdError } from "react-icons/md";
-import ExcelJS from "exceljs";
+import React, { useState, ChangeEvent, useMemo, useEffect } from "react";
+import { AlertCircle, CloudUpload, Loader2, Upload, X } from "lucide-react";
 
 interface ImportUsersModalProps {
   closeModal: () => void;
@@ -96,19 +95,29 @@ function mapImportRow(row: Record<string, string>): NewMemberInput {
 
 const ImportUsersModal: React.FC<ImportUsersModalProps> = ({ closeModal }) => {
   const [file, setFile] = useState<File | null>(null);
-  const [previewData, setPreviewData] = useState<any[]>([]);
+  const [previewData, setPreviewData] = useState<Record<string, string>[]>([]);
   const [isUploading, setIsUploading] = useState(false);
   const [sendEmails, setSendEmails] = useState(true);
   const [uploadError, setUploadError] = useState<string | null>(null);
 
+  useEffect(() => {
+    const handler = (e: KeyboardEvent) => {
+      if (e.key === "Escape" && !isUploading) closeModal();
+    };
+    const prevOverflow = document.body.style.overflow;
+    document.body.style.overflow = "hidden";
+    window.addEventListener("keydown", handler);
+    return () => {
+      document.body.style.overflow = prevOverflow;
+      window.removeEventListener("keydown", handler);
+    };
+  }, [closeModal, isUploading]);
 
   const handleFileChange = (e: ChangeEvent<HTMLInputElement>) => {
     const selectedFile = e.target.files?.[0];
     if (selectedFile) {
-      if (
-        !selectedFile.name.endsWith(".xlsx") &&
-        !selectedFile.name.endsWith(".csv")
-      ) {
+      const lower = selectedFile.name.toLowerCase();
+      if (!lower.endsWith(".xlsx") && !lower.endsWith(".csv")) {
         setUploadError("Please upload a valid Excel (.xlsx) or CSV file.");
         setFile(null);
         setPreviewData([]);
@@ -120,7 +129,7 @@ const ImportUsersModal: React.FC<ImportUsersModalProps> = ({ closeModal }) => {
     }
   };
 
-  const handlePreview = (file: File) => {
+  const handlePreview = (selectedFile: File) => {
     const reader = new FileReader();
 
     reader.onload = async (e) => {
@@ -132,7 +141,7 @@ const ImportUsersModal: React.FC<ImportUsersModalProps> = ({ closeModal }) => {
       }
 
       try {
-        if (file.name.toLowerCase().endsWith(".csv")) {
+        if (selectedFile.name.toLowerCase().endsWith(".csv")) {
           const text = new TextDecoder("utf-8").decode(data as ArrayBuffer);
           const rows = parseCSV(text);
           const headers: string[] = (rows[0] ?? []).map((h) =>
@@ -146,10 +155,10 @@ const ImportUsersModal: React.FC<ImportUsersModalProps> = ({ closeModal }) => {
             return;
           }
 
-          const parsedRows: Record<string, any>[] = [];
+          const parsedRows: Record<string, string>[] = [];
 
           rows.slice(1).forEach((row) => {
-            const rowData: Record<string, any> = {};
+            const rowData: Record<string, string> = {};
             let hasValue = false;
 
             headers.forEach((header, index) => {
@@ -173,6 +182,7 @@ const ImportUsersModal: React.FC<ImportUsersModalProps> = ({ closeModal }) => {
           return;
         }
 
+        const ExcelJS = (await import("exceljs")).default;
         const workbook = new ExcelJS.Workbook();
         await workbook.xlsx.load(data as ArrayBuffer);
 
@@ -197,12 +207,12 @@ const ImportUsersModal: React.FC<ImportUsersModalProps> = ({ closeModal }) => {
           return;
         }
 
-        const parsedRows: Record<string, any>[] = [];
+        const parsedRows: Record<string, string>[] = [];
 
         worksheet.eachRow((row, rowNumber) => {
           if (rowNumber === 1) return;
 
-          const rowData: Record<string, any> = {};
+          const rowData: Record<string, string> = {};
           let hasValue = false;
 
           for (let col = 1; col <= headers.length; col++) {
@@ -210,22 +220,20 @@ const ImportUsersModal: React.FC<ImportUsersModalProps> = ({ closeModal }) => {
             if (!header) continue;
 
             const cell = row.getCell(col);
-
-            let value: any = "";
+            let rawValue: unknown = "";
 
             if (cell.value instanceof Date) {
-              value = cell.value.toISOString();
+              rawValue = cell.value.toISOString();
             } else if (typeof cell.value === "object" && cell.value !== null) {
-              value =
-                (cell.value as any).text ?? (cell.value as any).result ?? "";
+              const obj = cell.value as { text?: string; result?: unknown };
+              rawValue = obj.text ?? obj.result ?? "";
             } else {
-              value = cell.value ?? "";
+              rawValue = cell.value ?? "";
             }
 
-            value = String(value).trim();
-            if (value !== "") hasValue = true;
-
-            rowData[header] = value;
+            const strValue = String(rawValue).trim();
+            if (strValue !== "") hasValue = true;
+            rowData[header] = strValue;
           }
 
           if (hasValue) {
@@ -239,12 +247,10 @@ const ImportUsersModal: React.FC<ImportUsersModalProps> = ({ closeModal }) => {
           return;
         }
 
-        /** 3️⃣ Save preview data */
         setPreviewData(parsedRows);
         setUploadError("");
-      } catch (err) {
-        console.error(err);
-        setUploadError("Failed to parse Excel file.");
+      } catch {
+        setUploadError("Failed to parse file. Please check its formatting.");
         setPreviewData([]);
       }
     };
@@ -254,7 +260,7 @@ const ImportUsersModal: React.FC<ImportUsersModalProps> = ({ closeModal }) => {
       setPreviewData([]);
     };
 
-    reader.readAsArrayBuffer(file);
+    reader.readAsArrayBuffer(selectedFile);
   };
 
   const handleConfirm = async () => {
@@ -278,9 +284,7 @@ const ImportUsersModal: React.FC<ImportUsersModalProps> = ({ closeModal }) => {
       ].filter(Boolean).join(", ");
 
       if (result.failed.length > 0 || result.emailFailures.length > 0) {
-        toastError(`${summary}. Check the console for details.`);
-        console.error("Import failures", result.failed);
-        console.error("Email failures", result.emailFailures);
+        toastError(`${summary}. Check your file and retry failed rows.`);
       } else if (sendEmails && result.emailsSent === 0) {
         toastSuccess(`${result.created} members imported as invited. Invitation emails are not configured.`);
       } else if (result.emailsSent > 0) {
@@ -308,53 +312,57 @@ const ImportUsersModal: React.FC<ImportUsersModalProps> = ({ closeModal }) => {
 
   return (
     <div
-      className="fixed inset-0 z-[110] flex items-center justify-center bg-black/50 p-4"
+      className="fixed inset-0 z-[110] flex items-end sm:items-center justify-center bg-black/50 p-0 sm:p-4"
       aria-modal="true"
+      aria-labelledby="import-members-title"
       role="dialog"
-      onClick={closeModal}
+      onClick={() => !isUploading && closeModal()}
     >
       <div
-        className="relative w-full max-w-4xl transform overflow-hidden rounded-2xl bg-white text-left shadow-2xl transition-all"
+        className="relative flex max-h-[90dvh] w-full sm:max-w-4xl flex-col overflow-hidden rounded-t-2xl sm:rounded-2xl border border-border bg-card text-left shadow-xl"
         onClick={(e) => e.stopPropagation()}
       >
-        <div className="flex justify-between items-center p-6 border-b">
-          <h3 className="text-xl font-bold text-gray-900 flex items-center">
-            <MdCloudUpload className="w-6 h-6 mr-2 text-primary" />
+        <div className="flex shrink-0 justify-between items-center px-5 sm:px-6 py-4 border-b border-border">
+          <h3 id="import-members-title" className="text-lg font-bold text-foreground flex items-center gap-2">
+            <CloudUpload className="w-5 h-5 text-primary" aria-hidden="true" />
             Bulk Import Members
           </h3>
           <button
+            type="button"
             onClick={closeModal}
-            className="text-gray-400 hover:text-gray-600"
+            disabled={isUploading}
+            aria-label="Close modal"
+            className="inline-flex h-11 w-11 items-center justify-center rounded-lg text-muted-foreground hover:bg-accent hover:text-foreground"
           >
-            <MdClose className="w-6 h-6" />
+            <X className="w-5 h-5" aria-hidden="true" />
           </button>
         </div>
 
-        {/* Body */}
-        <div className="p-6 space-y-6">
+        <div className="flex-1 overflow-y-auto p-5 sm:p-6 space-y-5">
           <div className="rounded-lg border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-900">
             Imported members are created as <strong>invited</strong> with no known password.
             {sendEmails
               ? " Each member will receive a set-password email once the import finishes."
               : " After importing, use the re-invite button on the Members page to copy each member's set-password link."}
           </div>
-          <label className="flex items-start gap-3 rounded-lg border border-gray-200 bg-gray-50 px-4 py-3 text-sm text-gray-800">
+
+          <label className="flex items-start gap-3 rounded-lg border border-border bg-muted/40 px-4 py-3 text-sm text-foreground cursor-pointer">
             <input
               type="checkbox"
               checked={sendEmails}
               onChange={(event) => setSendEmails(event.target.checked)}
               disabled={isUploading}
-              className="mt-0.5 h-4 w-4 rounded border-gray-300 text-primary focus:ring-primary"
+              className="mt-1 h-4 w-4 rounded border-input text-primary focus:ring-primary"
             />
             <span>
               <span className="font-medium">Send invitation emails</span>
-              <span className="block text-xs text-gray-500">
+              <span className="block text-xs text-muted-foreground mt-0.5">
                 Sends one set-password email per member through Resend. Uncheck to import silently and share links manually.
               </span>
             </span>
           </label>
-          {/* File Upload Area */}
-          <div className="border-2 border-dashed border-gray-300 rounded-xl p-8 text-center bg-gray-50 hover:bg-gray-100 transition-colors">
+
+          <div className="border border-dashed border-border rounded-xl p-6 sm:p-8 text-center bg-muted/30 hover:bg-muted/50 transition-colors">
             <input
               id="file-upload"
               type="file"
@@ -362,52 +370,52 @@ const ImportUsersModal: React.FC<ImportUsersModalProps> = ({ closeModal }) => {
               onChange={handleFileChange}
               accept=".xlsx, .csv"
             />
-            <label htmlFor="file-upload" className="cursor-pointer">
-              <MdUpload className="w-10 h-10 mx-auto text-primary" />
-              <p className="mt-2 text-sm font-medium text-gray-900">
+            <label htmlFor="file-upload" className="cursor-pointer block">
+              <Upload className="w-8 h-8 mx-auto text-primary" aria-hidden="true" />
+              <p className="mt-2 text-sm font-medium text-foreground">
                 {file
                   ? `File selected: ${file.name}`
-                  : "Drag & drop or click to upload an Excel/CSV file"}
+                  : "Tap to upload an Excel (.xlsx) or CSV file"}
               </p>
-              <p className="text-xs text-gray-500">
-                Recommended format: Column headers (e.g., firstName, lastName,
-                email, etc.)
+              <p className="text-xs text-muted-foreground mt-1">
+                Recommended columns: firstName, lastName, email, cohortName, trackName
               </p>
             </label>
           </div>
 
           {uploadError && (
-            <div className="p-3 bg-red-100 text-red-700 rounded-lg text-sm flex items-center">
-              <MdError className="w-5 h-5 mr-2" /> {uploadError}
+            <div className="p-3 bg-red-50 border border-red-200 text-red-700 rounded-lg text-sm flex items-center gap-2">
+              <AlertCircle className="w-5 h-5 shrink-0" aria-hidden="true" />
+              <span>{uploadError}</span>
             </div>
           )}
 
           {previewData.length > 0 && (
-            <div className="mt-6">
-              <h4 className="text-lg font-semibold text-gray-800 mb-3">
-                Preview ({previewData.length} users)
+            <div>
+              <h4 className="text-sm font-semibold text-foreground mb-2 tabular-nums">
+                Preview ({previewData.length} members)
               </h4>
-              <div className="max-h-64 overflow-y-auto border rounded-lg shadow-inner">
-                <table className="min-w-full divide-y divide-gray-200">
-                  <thead className="bg-gray-50 sticky top-0">
+              <div className="max-h-60 overflow-auto border border-border rounded-lg">
+                <table className="min-w-full divide-y divide-border">
+                  <thead className="bg-muted/60 sticky top-0">
                     <tr>
                       {headers.map((header) => (
                         <th
                           key={header}
-                          className="px-6 py-3 text-left text-xs font-bold text-gray-600 uppercase tracking-wider"
+                          className="px-4 py-2.5 text-left text-xs font-semibold text-muted-foreground uppercase tracking-wider whitespace-nowrap"
                         >
                           {header}
                         </th>
                       ))}
                     </tr>
                   </thead>
-                  <tbody className="bg-white divide-y divide-gray-200">
+                  <tbody className="bg-card divide-y divide-border">
                     {previewData.slice(0, 10).map((user, rowIndex) => (
-                      <tr key={rowIndex} className="hover:bg-gray-50">
+                      <tr key={rowIndex} className="hover:bg-muted/30">
                         {headers.map((header) => (
                           <td
                             key={header}
-                            className="px-6 py-4 whitespace-nowrap text-sm text-gray-500"
+                            className="px-4 py-2.5 whitespace-nowrap text-sm text-foreground"
                           >
                             {user[header]}
                           </td>
@@ -418,10 +426,9 @@ const ImportUsersModal: React.FC<ImportUsersModalProps> = ({ closeModal }) => {
                       <tr>
                         <td
                           colSpan={headers.length}
-                          className="px-6 py-4 text-center text-sm text-gray-500 italic"
+                          className="px-4 py-3 text-center text-xs text-muted-foreground italic"
                         >
-                          ... showing first 10 rows of {previewData.length}{" "}
-                          total.
+                          ... showing first 10 rows of {previewData.length} total.
                         </td>
                       </tr>
                     )}
@@ -432,33 +439,28 @@ const ImportUsersModal: React.FC<ImportUsersModalProps> = ({ closeModal }) => {
           )}
         </div>
 
-        {/* Footer */}
-        <div className="p-6 flex justify-end space-x-3">
+        <div className="shrink-0 px-5 sm:px-6 py-4 border-t border-border flex flex-col-reverse sm:flex-row sm:justify-end gap-2.5">
           <button
+            type="button"
             onClick={closeModal}
             disabled={isUploading}
-            className="px-6 py-2 font-medium text-gray-700 bg-white border border-gray-300 rounded-lg hover:bg-gray-100 transition duration-150"
+            className="min-h-[44px] px-5 py-2 text-sm font-semibold text-foreground bg-card border border-border rounded-lg hover:bg-accent transition-colors"
           >
             Cancel
           </button>
           <button
+            type="button"
             onClick={handleConfirm}
             disabled={previewData.length === 0 || isUploading}
-            className={`px-6 py-2 font-medium text-white rounded-lg transition duration-150 flex items-center ${
-              previewData.length === 0 || isUploading
-                ? "bg-blue-300 cursor-not-allowed"
-                : "bg-primary hover:bg-primary shadow-md"
-            }`}
+            className="min-h-[44px] px-5 py-2 text-sm font-semibold text-primary-foreground bg-primary rounded-lg hover:bg-primary/90 transition-colors inline-flex items-center justify-center gap-2 disabled:opacity-50 disabled:cursor-not-allowed tabular-nums"
           >
             {isUploading ? (
               <>
-                <svg className="animate-spin h-5 w-5 mr-3" viewBox="0 0 24 24">
-                  ...
-                </svg>
+                <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />
                 Importing...
               </>
             ) : (
-              `Confirm Import (${previewData.length} Users)`
+              `Confirm Import (${previewData.length})`
             )}
           </button>
         </div>

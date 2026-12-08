@@ -1,11 +1,10 @@
 "use client";
 
-import React, { useState } from "react";
-import { Lock, Download, Trash2, ShieldCheck } from "lucide-react";
+import React, { useEffect, useState } from "react";
+import { Lock, Download, Trash2, ShieldCheck, KeyRound } from "lucide-react";
 import { ToggleSwitch } from "../ui/toggle-switch";
 import { TailwindInput } from "../ui/TailInput";
 import { PageHeader } from "../parts/PageHeader";
-import { CgPassword } from "react-icons/cg";
 import { Button } from "../ui/Button";
 import { getSupabaseBrowserClient } from "@/lib/data/client";
 import { PROFILE_LIST_SELECT } from "@/lib/data/profiles";
@@ -15,21 +14,21 @@ import { useRouter } from "next/navigation";
 
 const AccountSecurity = () => {
   return (
-    <div className="space-y-8 p-6">
+    <div className="space-y-6">
       <section className="space-y-4">
-        <h2 className="text-2xl font-semibold text-gray-800 flex items-center">
-          <Lock className="w-5 h-5 mr-2 text-primary" />
+        <h2 className="text-lg sm:text-xl font-semibold text-foreground flex items-center gap-2">
+          <Lock className="w-5 h-5 text-primary" aria-hidden="true" />
           Security
         </h2>
-        <div className="bg-gray-50 p-4 rounded-xl">
+        <div className="bg-muted/40 border border-border p-4 rounded-xl">
           <ToggleSwitch
             labelText="Two-Factor Authentication (2FA)"
             checked={false}
             onChange={() => {}}
             disabled
           />
-          <p className="text-xs text-gray-500 pt-2">
-            2FA is coming soon.
+          <p className="text-xs text-muted-foreground pt-2">
+            Two-factor authentication is coming soon.
           </p>
         </div>
       </section>
@@ -46,6 +45,19 @@ const DeleteAccountModal = ({
   const [confirmFirstName, setConfirmFirstName] = useState("");
   const [isLoading, setIsLoading] = useState(false);
   const router = useRouter();
+
+  useEffect(() => {
+    const handler = (e: KeyboardEvent) => {
+      if (e.key === "Escape" && !isLoading) onClose();
+    };
+    const prevOverflow = document.body.style.overflow;
+    document.body.style.overflow = "hidden";
+    window.addEventListener("keydown", handler);
+    return () => {
+      document.body.style.overflow = prevOverflow;
+      window.removeEventListener("keydown", handler);
+    };
+  }, [isLoading, onClose]);
 
   const handleDelete = async () => {
     if (!confirmEmail.trim() || !confirmFirstName.trim()) return;
@@ -74,22 +86,33 @@ const DeleteAccountModal = ({
   };
 
   return (
-    <div className="fixed inset-0 z-[110] flex items-center justify-center bg-black/50 p-4" onClick={onClose}>
-      <div className="relative w-full max-w-lg transform rounded-2xl bg-white p-6 shadow-2xl" onClick={(e) => e.stopPropagation()}>
-        <h3 className="flex items-center text-xl font-bold text-red-700">
-          <Trash2 className="w-5 h-5 mr-2" />
-          Delete account & all data
+    <div
+      className="fixed inset-0 z-[110] flex items-end sm:items-center justify-center bg-black/50 p-0 sm:p-4"
+      role="dialog"
+      aria-modal="true"
+      aria-labelledby="delete-account-title"
+      onClick={() => !isLoading && onClose()}
+    >
+      <div
+        className="relative w-full sm:max-w-lg max-h-[90dvh] overflow-y-auto rounded-t-2xl sm:rounded-2xl border border-border bg-card p-5 sm:p-6 shadow-xl"
+        onClick={(e) => e.stopPropagation()}
+      >
+        <h3 id="delete-account-title" className="flex items-center gap-2 text-lg font-bold text-red-700">
+          <Trash2 className="w-5 h-5" aria-hidden="true" />
+          Delete account &amp; all data
         </h3>
-        <p className="mt-2 text-sm text-gray-600">
-          Type your <strong>email address</strong> and <strong>first name</strong> to confirm.
+        <p className="mt-2 text-sm text-muted-foreground">
+          Type your <strong className="text-foreground">email address</strong> and <strong className="text-foreground">first name</strong> to confirm.
         </p>
         <div className="mt-4 space-y-3">
-          <TailwindInput label="Your email address" type="email" value={confirmEmail} onChange={(e: any) => setConfirmEmail(e.target.value)} placeholder="Email address" />
-          <TailwindInput label="Your first name" type="text" value={confirmFirstName} onChange={(e: any) => setConfirmFirstName(e.target.value)} placeholder="First name" />
+          <TailwindInput label="Your email address" type="email" value={confirmEmail} onChange={(e) => setConfirmEmail(e.target.value)} placeholder="Email address" />
+          <TailwindInput label="Your first name" type="text" value={confirmFirstName} onChange={(e) => setConfirmFirstName(e.target.value)} placeholder="First name" />
         </div>
-        <div className="mt-6 flex justify-end gap-3">
-          <Button size="md" onClick={onClose}>Cancel</Button>
-          <Button size="md" variant="danger" onClick={handleDelete} disabled={isLoading}>{isLoading ? "Processing..." : "Confirm"}</Button>
+        <div className="mt-6 flex flex-col-reverse sm:flex-row sm:justify-end gap-2.5">
+          <Button variant="outline" size="md" onClick={onClose} disabled={isLoading}>Cancel</Button>
+          <Button size="md" variant="danger" onClick={handleDelete} disabled={isLoading}>
+            {isLoading ? "Processing..." : "Confirm"}
+          </Button>
         </div>
       </div>
     </div>
@@ -166,28 +189,29 @@ const DataPrivacy = () => {
   };
 
   return (
-    <div className="space-y-8 p-6">
+    <div className="space-y-6">
       <section className="space-y-4">
-        <h2 className="text-2xl font-semibold text-gray-800 flex items-center">
-          <ShieldCheck className="w-5 h-5 mr-2 text-primary" />
+        <h2 className="text-lg sm:text-xl font-semibold text-foreground flex items-center gap-2">
+          <ShieldCheck className="w-5 h-5 text-primary" aria-hidden="true" />
           Data Management
         </h2>
-        <div className="flex justify-between items-center bg-white p-4 rounded-xl border border-gray-100 shadow-sm">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 bg-card p-4 rounded-xl border border-border">
           <div>
-            <p className="font-medium text-gray-700">Download my data</p>
-            <p className="text-xs text-gray-500 mt-1">Export available account data as JSON.</p>
+            <p className="font-medium text-sm text-foreground">Download my data</p>
+            <p className="text-xs text-muted-foreground mt-0.5">Export available account data as JSON.</p>
           </div>
-          <Button size="md" onClick={handleExport} disabled={exporting}>
-            <Download className="inline w-4 h-4 mr-2" />
+          <Button size="md" onClick={handleExport} disabled={exporting} icon={Download} className="w-full sm:w-auto shrink-0">
             {exporting ? "Preparing..." : "Export"}
           </Button>
         </div>
-        <div className="flex justify-between items-center bg-red-50 p-4 rounded-xl border border-red-200">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 bg-red-50 p-4 rounded-xl border border-red-200">
           <div>
-            <p className="font-medium text-red-700">Delete account & all data</p>
-            <p className="text-xs text-red-500 mt-1">This action is permanent and irreversible.</p>
+            <p className="font-medium text-sm text-red-800">Delete account &amp; all data</p>
+            <p className="text-xs text-red-700 mt-0.5">This action is permanent and irreversible.</p>
           </div>
-          <Button size="md" variant="danger" onClick={() => setShowDeleteModal(true)}>Delete</Button>
+          <Button size="md" variant="danger" onClick={() => setShowDeleteModal(true)} className="w-full sm:w-auto shrink-0">
+            Delete
+          </Button>
         </div>
       </section>
       {showDeleteModal && <DeleteAccountModal onClose={() => setShowDeleteModal(false)} />}
@@ -195,32 +219,33 @@ const DataPrivacy = () => {
   );
 };
 
+const PasswordTab = () => (
+  <div className="space-y-4">
+    <h2 className="text-lg sm:text-xl font-semibold text-foreground flex items-center gap-2">
+      <KeyRound className="w-5 h-5 text-primary" aria-hidden="true" />
+      Password
+    </h2>
+    <p className="text-sm text-muted-foreground">Password changes are handled securely by your account authentication provider.</p>
+    <Link
+      href="/dashboard/change-password"
+      className="inline-flex min-h-[44px] items-center justify-center rounded-lg bg-primary px-5 py-2.5 text-sm font-semibold text-primary-foreground transition hover:bg-primary/90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
+    >
+      Change password
+    </Link>
+  </div>
+);
+
 const settingsTabs = [
   { id: "account", name: "Account & Security", icon: Lock, component: AccountSecurity },
   { id: "data", name: "Data & Privacy", icon: ShieldCheck, component: DataPrivacy },
-  {
-    id: "password",
-    name: "Password",
-    icon: CgPassword,
-    component: () => (
-      <div className="space-y-4 p-6">
-        <p className="text-sm text-gray-600">Password changes are handled by Supabase Auth.</p>
-        <Link
-          href="/dashboard/change-password"
-          className="inline-flex items-center justify-center rounded-xl bg-primary px-4 py-2.5 text-sm font-semibold text-primary-foreground transition hover:bg-brand-800 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
-        >
-          Change password
-        </Link>
-      </div>
-    ),
-  },
+  { id: "password", name: "Password", icon: KeyRound, component: PasswordTab },
 ];
 
 export default function SettingsPage() {
   const [activeTab, setActiveTab] = useState(settingsTabs[0].id);
   const ActiveComponent = settingsTabs.find((tab) => tab.id === activeTab)?.component || AccountSecurity;
   return (
-    <div className="min-h-screen bg-gray-100">
+    <div className="space-y-5">
       <PageHeader
         title="Settings"
         description="Manage your account preferences and privacy."
@@ -229,26 +254,33 @@ export default function SettingsPage() {
         loading={false}
         disabled={true}
       />
-      <div className="bg-white rounded-2xl shadow-xl overflow-hidden flex flex-col md:flex-row min-h-[70vh]">
-        <nav className="md:w-64 p-4 border-b md:border-b-0 md:border-r border-gray-100 bg-gray-50 flex-shrink-0">
-          <ul className="space-y-1 flex md:flex-col overflow-x-auto md:overflow-x-visible">
+      <div className="bg-card border border-border rounded-xl overflow-hidden flex flex-col md:flex-row min-h-[60vh]">
+        <nav aria-label="Settings sections" className="md:w-64 p-3 sm:p-4 border-b md:border-b-0 md:border-r border-border bg-muted/30 shrink-0">
+          <div className="flex md:flex-col gap-1.5 overflow-x-auto md:overflow-x-visible" role="tablist">
             {settingsTabs.map((tab) => {
               const Icon = tab.icon;
               const isActive = activeTab === tab.id;
               return (
-                <li key={tab.id} className="min-w-max md:min-w-full">
-                  <button onClick={() => setActiveTab(tab.id)} className={`w-full flex items-center px-4 py-3 rounded-xl text-sm font-medium transition ${isActive ? "bg-primary text-white" : "text-gray-700 hover:bg-gray-100"}`}>
-                    <Icon className="w-5 h-5 mr-3" />
-                    {tab.name}
-                  </button>
-                </li>
+                <button
+                  key={tab.id}
+                  type="button"
+                  role="tab"
+                  aria-selected={isActive}
+                  onClick={() => setActiveTab(tab.id)}
+                  className={`min-h-[44px] shrink-0 md:w-full flex items-center gap-2.5 px-3.5 py-2.5 rounded-lg text-sm font-medium transition-colors whitespace-nowrap cursor-pointer ${
+                    isActive ? "bg-primary text-primary-foreground" : "text-foreground hover:bg-accent"
+                  }`}
+                >
+                  <Icon className="w-4 h-4 shrink-0" aria-hidden="true" />
+                  <span>{tab.name}</span>
+                </button>
               );
             })}
-          </ul>
+          </div>
         </nav>
-        <main className="flex-1 p-4 md:p-8 overflow-y-auto">
+        <section aria-label="Settings content" role="tabpanel" className="flex-1 p-5 sm:p-6 overflow-y-auto">
           <ActiveComponent />
-        </main>
+        </section>
       </div>
     </div>
   );

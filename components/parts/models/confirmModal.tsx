@@ -1,8 +1,7 @@
-// ConfirmModal.tsx - Modernized Version
 "use client";
 
-import React from "react";
-import { MdWarning, MdClose } from "react-icons/md";
+import React, { useEffect } from "react";
+import { AlertTriangle, Loader2, X } from "lucide-react";
 import { createPortal } from "react-dom";
 import { ModalButton } from "@/components/ui/modal-button";
 
@@ -25,47 +24,60 @@ function ConfirmModal({
   cancelText,
   isLoading = false,
 }: ConfirmModalProps) {
+  useEffect(() => {
+    const handler = (e: KeyboardEvent) => {
+      if (e.key === "Escape" && !isLoading) closeModal();
+    };
+    const prevOverflow = document.body.style.overflow;
+    document.body.style.overflow = "hidden";
+    window.addEventListener("keydown", handler);
+    return () => {
+      document.body.style.overflow = prevOverflow;
+      window.removeEventListener("keydown", handler);
+    };
+  }, [closeModal, isLoading]);
+
   if (typeof window === "undefined") return null;
 
   return createPortal(
     <div
-      className="fixed inset-0 z-[110] flex items-center justify-center bg-black/50 p-4"
-      aria-labelledby="modal-title"
+      className="fixed inset-0 z-[110] flex items-end sm:items-center justify-center bg-black/50 p-0 sm:p-4"
+      aria-labelledby="confirm-modal-title"
       role="dialog"
       aria-modal="true"
-      onClick={closeModal}
+      onClick={() => !isLoading && closeModal()}
     >
       <div
-        className="relative w-full max-w-md transform rounded-2xl bg-white p-6 text-left shadow-2xl transition-all sm:my-8"
+        className="relative w-full sm:max-w-md max-h-[90dvh] overflow-y-auto rounded-t-2xl sm:rounded-2xl bg-card border border-border p-5 sm:p-6 text-left shadow-xl"
         onClick={(e) => e.stopPropagation()}
       >
         <button
+          type="button"
           onClick={closeModal}
-          className="absolute top-3 right-3 text-gray-400 hover:text-gray-600 transition-colors p-1 rounded-full hover:bg-gray-100"
+          disabled={isLoading}
+          className="absolute top-3 right-3 inline-flex h-11 w-11 items-center justify-center text-muted-foreground hover:text-foreground transition-colors rounded-lg hover:bg-accent"
           aria-label="Close modal"
         >
-          <MdClose className="w-6 h-6" />
+          <X className="w-5 h-5" aria-hidden="true" />
         </button>
 
-        <div className="flex items-start">
-          <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-red-100 border border-red-300">
-            <MdWarning className="h-6 w-6 text-red-600" aria-hidden="true" />
+        <div className="flex items-start gap-4 pr-8">
+          <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-red-100 border border-red-200">
+            <AlertTriangle className="h-5 w-5 text-red-600" aria-hidden="true" />
           </div>
 
-          <div className="mt-0 text-left sm:ml-4">
+          <div className="min-w-0">
             <h3
-              className="text-xl font-bold leading-6 text-gray-900 mb-2"
-              id="modal-title"
+              className="text-lg font-bold leading-6 text-foreground mb-1.5"
+              id="confirm-modal-title"
             >
               {title}
             </h3>
-            <div className="mt-2">
-              <p className="text-sm text-gray-600">{description}</p>
-            </div>
+            <p className="text-sm text-muted-foreground leading-relaxed">{description}</p>
           </div>
         </div>
 
-        <div className="mt-6 flex justify-end gap-3">
+        <div className="mt-6 flex flex-col-reverse sm:flex-row sm:justify-end gap-2.5">
           <ModalButton
             onClick={closeModal}
             variant="cancel"
@@ -76,27 +88,8 @@ function ConfirmModal({
 
           <ModalButton onClick={action} variant="confirm" disabled={isLoading}>
             {isLoading ? (
-              <span className="flex items-center">
-                <svg
-                  className="animate-spin -ml-1 mr-3 h-5 w-5 text-white"
-                  xmlns="http://www.w3.org/2000/svg"
-                  fill="none"
-                  viewBox="0 0 24 24"
-                >
-                  <circle
-                    className="opacity-25"
-                    cx="12"
-                    cy="12"
-                    r="10"
-                    stroke="currentColor"
-                    strokeWidth="4"
-                  ></circle>
-                  <path
-                    className="opacity-75"
-                    fill="currentColor"
-                    d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z"
-                  ></path>
-                </svg>
+              <span className="inline-flex items-center gap-2">
+                <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />
                 {confirmText.replace(/\.+$/, "")}...
               </span>
             ) : (

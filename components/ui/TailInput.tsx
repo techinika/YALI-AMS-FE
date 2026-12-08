@@ -1,4 +1,4 @@
-import React from "react";
+import React, { useId } from "react";
 
 interface TailwindInputProps {
   id?: string;
@@ -29,51 +29,62 @@ export const TailwindInput = React.memo(
     error,
     helperText,
     multiline = false,
-    rows = 1,
+    rows = 3,
     disabled = false,
-  }: TailwindInputProps) => (
-    <div className="flex flex-col w-full">
-      <label htmlFor={id} className="text-sm font-medium text-gray-700 mb-1">
-        {label} {required && <span className="text-red-500">*</span>}
-      </label>
-      {multiline ? (
-        <textarea
-          id={id}
-          rows={rows}
-          value={value}
-          onChange={onChange}
-          onBlur={onBlur}
-          placeholder={placeholder}
-          required={required}
-          disabled={disabled}
-          className={`w-full p-2 border ${
-            error ? "border-red-500" : "border-gray-300"
-          } rounded-md focus:ring-primary focus:border-primary`}
-        />
-      ) : (
-        <input
-          id={id}
-          type={type}
-          value={value}
-          onChange={onChange}
-          onBlur={onBlur}
-          placeholder={placeholder}
-          disabled={disabled}
-          required={required}
-          className={`w-full p-2 border ${
-            error ? "border-red-500" : "border-gray-300"
-          } rounded-md focus:ring-primary focus:border-primary`}
-        />
-      )}
-      {helperText && (
-        <p
-          className={`text-xs mt-1 ${error ? "text-red-500" : "text-gray-500"}`}
-        >
-          {helperText}
-        </p>
-      )}
-    </div>
-  )
+  }: TailwindInputProps) => {
+    const generatedId = useId();
+    const inputId = id || generatedId;
+    const helperId = helperText ? `${inputId}-helper` : undefined;
+
+    const baseClasses = `w-full px-3 py-2 text-sm text-foreground bg-card border ${
+      error ? "border-red-500 focus:ring-red-500/30" : "border-input focus:ring-ring/30 focus:border-primary"
+    } rounded-lg focus:outline-none focus:ring-2 transition-colors disabled:bg-muted disabled:text-muted-foreground disabled:cursor-not-allowed`;
+
+    return (
+      <div className="flex flex-col w-full">
+        <label htmlFor={inputId} className="text-sm font-medium text-foreground mb-1.5">
+          {label} {required && <span className="text-red-500" aria-hidden="true">*</span>}
+        </label>
+        {multiline ? (
+          <textarea
+            id={inputId}
+            rows={rows}
+            value={value}
+            onChange={onChange}
+            onBlur={onBlur}
+            placeholder={placeholder}
+            required={required}
+            disabled={disabled}
+            aria-invalid={error || undefined}
+            aria-describedby={helperId}
+            className={`${baseClasses} min-h-[88px]`}
+          />
+        ) : (
+          <input
+            id={inputId}
+            type={type}
+            value={value}
+            onChange={onChange}
+            onBlur={onBlur}
+            placeholder={placeholder}
+            disabled={disabled}
+            required={required}
+            aria-invalid={error || undefined}
+            aria-describedby={helperId}
+            className={`${baseClasses} min-h-[44px] sm:min-h-[40px]`}
+          />
+        )}
+        {helperText && (
+          <p
+            id={helperId}
+            className={`text-xs mt-1.5 ${error ? "text-red-600" : "text-muted-foreground"}`}
+          >
+            {helperText}
+          </p>
+        )}
+      </div>
+    );
+  }
 );
 
 TailwindInput.displayName = "TailwindInput";

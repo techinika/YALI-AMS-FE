@@ -183,4 +183,13 @@
     outline: 2px solid var(--ring);
     outline-offset: 2px;
   }
+  .tabular-nums {
+    font-variant-numeric: tabular-nums;
+  }
+}
+
+@media (max-width: 1023px) {
+  ._access-icon {
+    bottom: 4.5rem !important;
+  }
 }

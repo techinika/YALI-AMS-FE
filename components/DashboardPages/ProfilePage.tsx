@@ -11,6 +11,7 @@ import { useRouter, useSearchParams } from "next/navigation";
 import { RoleChip } from "../ui/role-chip";
 import { Personal } from "../parts/profile/ProfilePagePersonal";
 import { ShowOrganizationOnProfile } from "../parts/profile/ShowOrganizations";
+import ConfirmModal from "../parts/models/confirmModal";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { getProfileById, getMyProfile, profileToMember } from "@/lib/data/profiles";
 import { listOrganizations, listUserOrganizations } from "@/lib/data/organizations";
@@ -21,18 +22,19 @@ import { toastError, toastSuccess } from "@/lib/toast";
 dayjs.extend(relativeTime);
 
 function ProfilePage() {
-  const { user: authUser, role } = useCurrentUser();
+  const { user: authUser, role, loading: authLoading } = useCurrentUser();
   const qc = useQueryClient();
   const router = useRouter();
   const searchParams = useSearchParams();
   const userId = searchParams.get("userId");
   const [activeTab, setActiveTab] = useState(0);
+  const [roleConfirmOpen, setRoleConfirmOpen] = useState(false);
 
   const targetId = userId || authUser?.id || "";
 
   const { data: profileRes, isLoading: userLoading, isError: userError } = useQuery({
     queryKey: ["profile", targetId || "me"],
-    enabled: !!targetId || !userId,
+    enabled: !!targetId || (!authLoading && !userId),
     queryFn: async () => {
       const res = userId ? await getProfileById(userId) : await getMyProfile();
       if (res.error) throw res.error;
@@ -60,11 +62,12 @@ function ProfilePage() {
   });
 
   const roleMutation = useMutation({
-    mutationFn: ({ userId, nextRole }: { userId: string; nextRole: "admin" | "user" }) =>
-      setMemberRole(userId, nextRole),
+    mutationFn: ({ targetUserId, nextRole }: { targetUserId: string; nextRole: "admin" | "user" }) =>
+      setMemberRole(targetUserId, nextRole),
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: ["profile"] });
       qc.invalidateQueries({ queryKey: ["profiles"] });
+      setRoleConfirmOpen(false);
       toastSuccess("Member role updated.");
     },
     onError: (error: Error) => toastError(error.message || "Could not update the member role."),
@@ -75,25 +78,28 @@ function ProfilePage() {
 
   if (userError) {
     return (
-      <div className="container mx-auto p-8 text-center">
-        <h2 className="text-xl font-bold text-gray-800 mb-2">Unable to load profile</h2>
-        <p className="text-gray-600">The member profile could not be fetched. Please try again later.</p>
+      <div className="bg-card border border-border rounded-xl p-8 text-center">
+        <h2 className="text-lg font-bold text-foreground mb-2">Unable to load profile</h2>
+        <p className="text-sm text-muted-foreground">The member profile could not be fetched. Please try again later.</p>
       </div>
     );
   }
 
-  if (userLoading || !user) return <Loading />;
+  if (authLoading || userLoading) return <Loading />;
+
+  if (!user) {
+    return (
+      <div className="bg-card border border-border rounded-xl p-8 text-center">
+        <h2 className="text-lg font-bold text-foreground mb-2">Profile unavailable</h2>
+        <p className="text-sm text-muted-foreground">Sign in or select a valid member to view their profile.</p>
+      </div>
+    );
+  }
 
   const currentRole = (user.role?.name || "USER").toUpperCase();
   const canChangeRole = isAdmin && user.id !== authUser?.id && !roleMutation.isPending;
-
-  const handleRoleChange = () => {
-    if (!canChangeRole) return;
-    const nextRole = currentRole === "ADMIN" ? "user" : "admin";
-    const label = nextRole === "admin" ? "administrator" : "regular member";
-    if (!window.confirm(`Change ${user.firstName}'s role to ${label}?`)) return;
-    roleMutation.mutate({ userId: user.id, nextRole });
-  };
+  const nextRole: "admin" | "user" = currentRole === "ADMIN" ? "user" : "admin";
+  const nextRoleLabel = nextRole === "admin" ? "administrator" : "regular member";
 
   const userOrgRows = (userOrgsRes ?? []) as any[];
   const foundedOrganizations = userOrgRows
@@ -111,65 +117,86 @@ function ProfilePage() {
   ];
 
   const fullName = `${user?.firstName || ""} ${user?.middleName || ""} ${user?.lastName || ""}`.trim();
+  const canEdit = isAdmin || !userId || userId === authUser?.id;
 
   return (
-    <div className="container mx-auto p-4 sm:p-8">
+    <div className="space-y-5">
+      {roleConfirmOpen && (
+        <ConfirmModal
+          title="Change Member Role"
+          description={`Change ${user.firstName}'s role to ${nextRoleLabel}?`}
+          confirmText="Change Role"
+          cancelText="Cancel"
+          isLoading={roleMutation.isPending}
+          action={() => roleMutation.mutate({ targetUserId: user.id, nextRole })}
+          closeModal={() => setRoleConfirmOpen(false)}
+        />
+      )}
+
       <PageHeader
         title={userId ? "Member Profile" : "My Profile"}
         description={userId ? "View member's profile." : "View and manage your profile information."}
-        actionTitle="Update Profile"
+        actionTitle={canEdit ? "Update Profile" : ""}
         Icon={EditIcon}
         onAction={() => router.push(userId ? `/dashboard/profile/update?userId=${userId}` : "/dashboard/profile/update")}
         loading={false}
-        disabled={!isAdmin && !!userId && userId !== authUser?.id}
+        disabled={!canEdit}
       />
 
-      <div className="bg-white rounded-xl shadow-2xl overflow-hidden p-6 sm:p-8">
-        <div className="flex flex-col md:flex-row gap-6 items-start border-b border-gray-100 pb-8 mb-8">
+      <div className="bg-card border border-border rounded-xl overflow-hidden p-5 sm:p-6">
+        <div className="flex flex-col sm:flex-row gap-5 items-start border-b border-border pb-6 mb-6">
           <div className="shrink-0">
+            {/* eslint-disable-next-line @next/next/no-img-element */}
             <img
               src={user?.profileImage?.link || "/placeholder.svg"}
               alt={`${user?.firstName}'s profile`}
-              className="w-28 h-28 sm:w-36 sm:h-36 object-cover rounded-full shadow-xl border-4 border-primary/50"
+              className="w-24 h-24 sm:w-32 sm:h-32 object-cover rounded-full border border-border"
             />
           </div>
 
           <div className="flex-1 min-w-0">
-            <div className="flex items-center gap-3 mb-2">
-              <h2 className="font-extrabold text-4xl text-gray-900 truncate">{fullName}</h2>
-              <RoleChip roleName={currentRole} onClick={handleRoleChange} />
+            <div className="flex flex-wrap items-center gap-2.5 mb-2">
+              <h2 className="font-bold text-2xl sm:text-3xl text-foreground truncate">{fullName}</h2>
+              <RoleChip
+                roleName={currentRole}
+                clickable={canChangeRole}
+                onClick={() => canChangeRole && setRoleConfirmOpen(true)}
+              />
             </div>
 
-            <p className="text-gray-700 text-lg italic mb-3">
+            <p className="text-muted-foreground text-sm sm:text-base leading-relaxed mb-3">
               {user?.bio || "No biography provided."}
             </p>
 
-            <div className="text-gray-500 text-xs flex flex-wrap gap-4 mt-2">
-              <p>Created: <b>{dayjs(user?.createdAt).format("DD MMM YYYY")}</b></p>
-              <p>Last updated: <b>{dayjs(user?.updatedAt).fromNow()}</b></p>
+            <div className="text-muted-foreground text-xs flex flex-wrap gap-4">
+              <p>Created: <strong className="text-foreground">{dayjs(user?.createdAt).format("DD MMM YYYY")}</strong></p>
+              <p>Last updated: <strong className="text-foreground">{dayjs(user?.updatedAt).fromNow()}</strong></p>
             </div>
           </div>
         </div>
 
-        <div className="p-0">
-          <div className="border-b border-gray-200">
-            <ul className="flex flex-wrap -mb-px text-sm font-medium text-center text-gray-500">
+        <div>
+          <div className="border-b border-border overflow-x-auto" role="tablist" aria-label="Profile sections">
+            <div className="flex -mb-px whitespace-nowrap">
               {tabs.map((tab, index) => (
-                <li key={index} className="mr-2">
-                  <button
-                    type="button"
-                    onClick={() => setActiveTab(index)}
-                    className={`inline-block p-4 border-b-2 rounded-t-lg transition-colors duration-200 ease-in-out ${
-                      index === activeTab ? "text-primary border-primary font-semibold" : "hover:text-gray-600 hover:border-gray-300"
-                    }`}
-                  >
-                    {tab.label}
-                  </button>
-                </li>
+                <button
+                  key={tab.label}
+                  type="button"
+                  role="tab"
+                  aria-selected={index === activeTab}
+                  onClick={() => setActiveTab(index)}
+                  className={`min-h-[44px] px-4 py-3 text-sm font-medium border-b-2 transition-colors cursor-pointer ${
+                    index === activeTab
+                      ? "text-primary border-primary font-semibold"
+                      : "border-transparent text-muted-foreground hover:text-foreground hover:border-border"
+                  }`}
+                >
+                  {tab.label}
+                </button>
               ))}
-            </ul>
+            </div>
           </div>
-          <div className="mt-6 p-6 border border-gray-200 rounded-xl bg-gray-50 shadow-inner">
+          <div className="mt-5" role="tabpanel">
             {tabs[activeTab].content}
           </div>
         </div>

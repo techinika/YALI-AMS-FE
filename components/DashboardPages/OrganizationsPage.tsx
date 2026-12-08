@@ -6,10 +6,8 @@ import { MultiSelectSearch } from "../ui/multi-select-search";
 import { TailwindSelect } from "../ui/tail-select";
 import { Combobox } from "../ui/combobox";
 import { PageHeader } from "../parts/PageHeader";
-import { Building2, Edit, Globe, MapPin, PlusCircle, Save, Search } from "lucide-react";
+import { Building2, ChevronDown, ChevronUp, Edit, Globe, MapPin, PlusCircle, Save, Search, X } from "lucide-react";
 import { toastError, toastSuccess } from "@/lib/toast";
-import Link from "next/link";
-import { MdCancel } from "react-icons/md";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useCurrentUser } from "@/lib/data/use-current-user";
 import {
@@ -31,57 +29,72 @@ import {
 const OrganizationCard = React.memo(
   ({
     org,
-    editMode,
     selectedOrgId,
-    onSelect,
+    onEdit,
   }: {
     org: any;
-    editMode: boolean;
     selectedOrgId: string | null;
-    onSelect: () => void;
-  }) => (
-    <button
-      onClick={onSelect}
-      className={`bg-white p-5 rounded-2xl border transition-all cursor-pointer text-left
-        ${editMode ? "hover:border-primary" : "border-slate-200"}
-        ${selectedOrgId === org?.id ? "border-primary ring-2 ring-primary/20" : ""}
-      `}
-      disabled={!editMode}
-    >
-      <div className="flex justify-between items-start mb-4">
-        <div className="w-10 h-10 bg-blue-50 rounded-lg flex items-center justify-center text-primary">
-          <Building2 size={20} />
+    onEdit: () => void;
+  }) => {
+    const isSelected = selectedOrgId === org?.id;
+    const sectorNames = (org.workingSectors || [])
+      .map((s: any) => s?.name)
+      .filter(Boolean)
+      .join(", ");
+
+    return (
+      <article
+        className={`bg-card p-5 rounded-xl border transition-colors ${
+          isSelected ? "border-primary ring-2 ring-primary/20" : "border-border hover:border-primary/40"
+        }`}
+      >
+        <div className="flex justify-between items-start gap-2 mb-3">
+          <div className="w-10 h-10 bg-primary/10 rounded-lg flex items-center justify-center text-primary shrink-0">
+            <Building2 size={20} aria-hidden="true" />
+          </div>
+          <div className="flex items-center gap-1">
+            {org.website && (
+              <a
+                href={org.website.startsWith("http") ? org.website : `https://${org.website}`}
+                target="_blank"
+                rel="noopener noreferrer"
+                aria-label={`Visit ${org?.name} website`}
+                className="inline-flex h-10 w-10 items-center justify-center rounded-lg text-muted-foreground hover:bg-accent hover:text-primary transition-colors"
+              >
+                <Globe size={16} aria-hidden="true" />
+              </a>
+            )}
+            <button
+              type="button"
+              onClick={onEdit}
+              aria-label={`Edit ${org?.name}`}
+              className="inline-flex h-10 items-center gap-1.5 px-3 rounded-lg border border-border bg-card text-xs font-semibold text-foreground hover:bg-accent transition-colors"
+            >
+              <Edit size={14} aria-hidden="true" />
+              Edit
+            </button>
+          </div>
         </div>
-        {org.website && (
-          <Link
-            href={org.website.startsWith("http") ? org.website : `https://${org.website}`}
-            target="_blank"
-            className="text-slate-400 hover:text-primary"
-            rel="noopener noreferrer"
-          >
-            <Globe size={16} />
-          </Link>
-        )}
-      </div>
-      <h3 className="font-bold text-lg mb-1">{org?.name}</h3>
-      <div className="flex items-center gap-1.5 text-sm text-slate-500 mb-4">
-        <MapPin size={14} />
-        {org?.country?.id || org?.countryId || ""}
-        {org?.district?.name ? `, ${org.district.name}` : org?.districtId ? `, ${org.districtId}` : ""}
-      </div>
-      <div className="flex flex-wrap gap-1">
-        {(org.workingSectors || []).map((s: any, index: number) => (
-          <span
-            key={s?.id || index}
-            className="px-2 py-0.5 bg-slate-100 text-[10px] font-bold text-slate-600 rounded uppercase tracking-tighter"
-          >
-            {s?.name}
+
+        <h3 className="font-bold text-base text-foreground mb-1 truncate">{org?.name}</h3>
+        <div className="flex items-center gap-1.5 text-xs text-muted-foreground mb-3">
+          <MapPin size={14} className="shrink-0" aria-hidden="true" />
+          <span className="truncate">
+            {org?.country?.id || org?.countryId || "Location not specified"}
+            {org?.district?.name ? `, ${org.district.name}` : org?.districtId ? `, ${org.districtId}` : ""}
           </span>
-        ))}
-      </div>
-    </button>
-  )
+        </div>
+
+        {sectorNames && (
+          <p className="text-xs text-muted-foreground border-t border-border/60 pt-2.5 line-clamp-2">
+            {sectorNames}
+          </p>
+        )}
+      </article>
+    );
+  }
 );
+OrganizationCard.displayName = "OrganizationCard";
 
 const initData = {
   name: "",
@@ -101,8 +114,8 @@ function OrganizationsPage() {
   const [formData, setFormData] = useState(initData);
   const [searchTerm, setSearchTerm] = useState("");
   const [editMode, setEditMode] = useState(false);
+  const [mobileFormOpen, setMobileFormOpen] = useState(false);
   const [selectedOrgId, setSelectedOrgId] = useState<string | null>(null);
-  const [selectedConnectId, setSelectedConnectId] = useState<string | null>(null);
 
   const userId = user?.id || "";
   const { data: workingSectorsData } = useQuery({
@@ -167,7 +180,7 @@ function OrganizationsPage() {
   const districts = districtsData || [];
   const sectors = sectorsData || [];
   const states = statesData || [];
-  const workingSectors = workingSectorsData || [];
+  const workingSectors = useMemo(() => workingSectorsData || [], [workingSectorsData]);
   const wsOptions = useMemo(
     () => workingSectors.filter((ws: any) => ws && ws.name).map((ws: any) => ({ id: ws.id, name: ws.name })),
     [workingSectors]
@@ -222,14 +235,13 @@ function OrganizationsPage() {
       setFormData(initData);
       setEditMode(false);
       setSelectedOrgId(null);
-      setSelectedConnectId(null);
+      setMobileFormOpen(false);
       await queryClient.invalidateQueries({ queryKey: ["user-organizations", userId] });
       await queryClient.invalidateQueries({ queryKey: ["organizations"] });
       await orgRefetch();
     },
-    onError: (error: any) => {
-      console.log(error);
-      toastError(error?.message || "Failed to save organization. Try again or contact support!");
+    onError: (error: unknown) => {
+      toastError(error instanceof Error ? error.message : "Failed to save organization. Please try again.");
     },
   });
 
@@ -247,54 +259,72 @@ function OrganizationsPage() {
     });
   };
 
+  const resetEdit = () => {
+    setEditMode(false);
+    setSelectedOrgId(null);
+    setFormData(initData);
+  };
+
   const saving = saveMutation.isPending;
 
   return (
-    <div className="container mx-auto p-4 md:p-8">
+    <div className="space-y-5">
       <PageHeader
         title="Organizations"
-        description="Manage your organizations data."
-        actionTitle={editMode ? "Cancel Update" : "Enable Update"}
-        Icon={editMode ? MdCancel : Edit}
-        onAction={() => {
-          if (editMode) {
-            setEditMode(false);
-            setSelectedOrgId(null);
-            setSelectedConnectId(null);
-            setFormData(initData);
-          } else {
-            setEditMode(true);
-            toastSuccess("Select an organization to edit");
-          }
-        }}
+        description="Manage your founded initiatives and employment organizations."
+        actionTitle={editMode ? "Cancel Update" : ""}
+        Icon={X}
+        onAction={resetEdit}
         loading={saving}
-        disabled={false}
+        disabled={!editMode}
       />
-      <div className="grid grid-cols-1 xl:grid-cols-12 gap-8">
-        <div className="xl:col-span-5">
-          <div className="bg-white rounded-2xl shadow-sm border border-slate-200 overflow-hidden">
-            <div className="px-6 py-4 bg-slate-50 border-b border-slate-200 flex items-center gap-2">
-              <PlusCircle size={18} className="text-primary" />
-              <h2 className="font-bold">Register Organization</h2>
-            </div>
-            {editMode && !selectedOrgId && (
-              <p className="text-sm text-amber-600 text-center px-4 py-2 border border-amber-600 rounded shadow m-1 font-semibold">
-                Select an organization to edit
-              </p>
-            )}
 
-            <div className="p-6 space-y-4">
-              <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+      <div className="grid grid-cols-1 xl:grid-cols-12 gap-6 items-start">
+        <div className="xl:col-span-5">
+          <div className="bg-card rounded-xl border border-border overflow-hidden">
+            <button
+              type="button"
+              onClick={() => setMobileFormOpen((prev) => !prev)}
+              aria-expanded={mobileFormOpen}
+              className="w-full xl:hidden px-5 py-3.5 bg-muted/40 border-b border-border flex items-center justify-between gap-2 text-left"
+            >
+              <span className="flex items-center gap-2 font-bold text-sm text-foreground">
+                <PlusCircle size={18} className="text-primary" aria-hidden="true" />
+                {editMode ? "Edit Organization" : "Register Organization"}
+              </span>
+              {mobileFormOpen ? <ChevronUp size={18} /> : <ChevronDown size={18} />}
+            </button>
+
+            <div className="hidden xl:flex px-5 py-4 bg-muted/40 border-b border-border items-center justify-between gap-2">
+              <div className="flex items-center gap-2">
+                <PlusCircle size={18} className="text-primary" aria-hidden="true" />
+                <h2 className="font-bold text-base text-foreground">
+                  {editMode ? "Edit Organization" : "Register Organization"}
+                </h2>
+              </div>
+              {editMode && (
+                <button
+                  type="button"
+                  onClick={resetEdit}
+                  className="text-xs font-semibold text-primary hover:underline"
+                >
+                  New instead
+                </button>
+              )}
+            </div>
+
+            <div className={`${mobileFormOpen || editMode ? "block" : "hidden"} xl:block p-5 space-y-4`}>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                 <TailwindInput
                   label="Name"
                   value={formData.name}
-                  onChange={(e: any) => setFormData({ ...formData, name: e.target.value })}
+                  onChange={(e) => setFormData({ ...formData, name: e.target.value })}
                   required
                 />
                 <TailwindInput
                   label="Website"
                   value={formData.website}
-                  onChange={(e: any) => setFormData({ ...formData, website: e.target.value })}
+                  onChange={(e) => setFormData({ ...formData, website: e.target.value })}
                 />
               </div>
 
@@ -305,7 +335,7 @@ function OrganizationsPage() {
                 onChange={(vals) => setFormData({ ...formData, workingSectors: vals })}
               />
 
-              <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                 <Combobox
                   label="Country"
                   options={countries}
@@ -345,16 +375,16 @@ function OrganizationsPage() {
                 )}
               </div>
 
-              <div className="pt-4 border-t border-slate-100 grid grid-cols-1 md:grid-cols-2 gap-4">
+              <div className="pt-4 border-t border-border grid grid-cols-1 sm:grid-cols-2 gap-4">
                 <TailwindInput
                   label="Your Position"
                   value={formData?.position}
-                  onChange={(e: any) => setFormData({ ...formData, position: e.target.value })}
+                  onChange={(e) => setFormData({ ...formData, position: e.target.value })}
                 />
                 <TailwindSelect
                   label="Relationship"
                   value={formData?.relation}
-                  onChange={(e: any) => setFormData({ ...formData, relation: e.target.value })}
+                  onChange={(e) => setFormData({ ...formData, relation: e.target.value })}
                   options={[
                     { id: "founded", name: "Founder" },
                     { id: "employed", name: "Employee" },
@@ -362,50 +392,67 @@ function OrganizationsPage() {
                 />
               </div>
 
-              <button
-                onClick={() => saveMutation.mutate(editMode ? "update" : "create")}
-                disabled={saving || (editMode && !selectedOrgId)}
-                className="w-full mt-4 bg-primary text-white py-2.5 rounded-xl font-bold hover:bg-primary/80 disabled:opacity-50 flex items-center justify-center gap-2 transition-all"
-              >
-                {saving ? (
-                  <div className="w-5 h-5 border-2 border-white border-t-transparent rounded-full animate-spin" />
-                ) : (
-                  <Save size={18} />
+              <div className="flex flex-col sm:flex-row gap-2.5 pt-2">
+                {editMode && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      resetEdit();
+                      setMobileFormOpen(false);
+                    }}
+                    className="min-h-[44px] px-4 py-2 rounded-lg border border-border text-sm font-semibold text-foreground hover:bg-accent"
+                  >
+                    Cancel
+                  </button>
                 )}
-                {editMode ? "Update Organization" : "Save Organization"}
-              </button>
+                <button
+                  type="button"
+                  onClick={() => saveMutation.mutate(editMode ? "update" : "create")}
+                  disabled={saving || (editMode && !selectedOrgId)}
+                  className="flex-1 min-h-[44px] bg-primary text-primary-foreground py-2.5 px-4 rounded-lg text-sm font-semibold hover:bg-primary/90 disabled:opacity-50 flex items-center justify-center gap-2 transition-colors"
+                >
+                  {saving ? (
+                    <div className="w-4 h-4 border-2 border-white border-t-transparent rounded-full animate-spin" />
+                  ) : (
+                    <Save size={16} aria-hidden="true" />
+                  )}
+                  {editMode ? "Update Organization" : "Save Organization"}
+                </button>
+              </div>
             </div>
           </div>
         </div>
 
         <div className="xl:col-span-7 space-y-4">
           <div className="relative">
-            <Search className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" size={18} />
+            <Search className="absolute left-3.5 top-1/2 -translate-y-1/2 text-muted-foreground" size={16} aria-hidden="true" />
             <input
-              className="w-full pl-10 pr-4 py-3 bg-white border border-slate-200 rounded-xl outline-none focus:ring-2 focus:ring-primary/20"
+              type="search"
+              aria-label="Search organizations"
+              className="w-full min-h-[44px] pl-10 pr-4 py-2.5 bg-card border border-input rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-ring/30 focus:border-primary"
               placeholder="Search organizations..."
               value={searchTerm}
               onChange={(e) => setSearchTerm(e.target.value)}
             />
           </div>
 
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-4 max-h-[700px] overflow-y-auto pr-2">
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
             {filteredOrgs.map((org: any, index: number) => (
               <OrganizationCard
                 key={org?.connectId || org?.id || index}
                 org={org}
-                editMode={editMode}
                 selectedOrgId={selectedOrgId}
-                onSelect={() => {
+                onEdit={() => {
+                  setEditMode(true);
+                  setMobileFormOpen(true);
                   setSelectedOrgId(org?.id);
-                  setSelectedConnectId(org?.connectId || null);
                   populateFormFromOrg(org);
                 }}
               />
             ))}
             {filteredOrgs.length === 0 && (
-              <div className="col-span-full py-12 text-center bg-white rounded-2xl border border-dashed border-slate-300">
-                <p className="text-slate-400">No organizations found.</p>
+              <div className="col-span-full py-12 text-center bg-card rounded-xl border border-dashed border-border">
+                <p className="text-sm text-muted-foreground">No organizations found.</p>
               </div>
             )}
           </div>
@@ -414,7 +461,5 @@ function OrganizationsPage() {
     </div>
   );
 }
-
-OrganizationCard.displayName = "OrganizationCard";
 
 export default OrganizationsPage;
