@@ -14,21 +14,30 @@ type SidebarProps = {
   onNavigate?: () => void;
 };
 
-function isActive(pathname: string, segment: string) {
-  return pathname === segment || (segment !== "/dashboard" && pathname.startsWith(segment + "/"));
+function getActiveSegment(pathname: string, items: NavItemType[]): string | null {
+  let best: string | null = null;
+  for (const item of items) {
+    if (!("segment" in item)) continue;
+    const seg = item.segment;
+    const matches = pathname === seg || (seg !== "/dashboard" && pathname.startsWith(seg + "/"));
+    if (matches && (!best || seg.length > best.length)) {
+      best = seg;
+    }
+  }
+  return best;
 }
 
 const NavLink = ({
   item,
+  active,
   collapsed,
   onNavigate,
 }: {
   item: NavItem;
+  active: boolean;
   collapsed: boolean;
   onNavigate?: () => void;
 }) => {
-  const pathname = usePathname();
-  const active = isActive(pathname, item.segment);
   const Icon = item.icon;
   const base =
     "group relative flex items-center rounded-lg px-3 py-2.5 text-sm font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2";
@@ -55,8 +64,10 @@ const NavLink = ({
   );
 };
 
-export default function Sidebar({ isAdmin, isSidebarOpen, collapsed, onNavigate }: SidebarProps) {
+export default function Sidebar({ isAdmin, collapsed, onNavigate }: SidebarProps) {
+  const pathname = usePathname();
   const items = NAVIGATION.filter((item) => !item.onlyAdmin || isAdmin);
+  const activeSegment = getActiveSegment(pathname, items);
 
   const renderItem = (item: NavItemType, index: number) => {
     if ((item as NavHeader).kind === "header") {
@@ -70,7 +81,16 @@ export default function Sidebar({ isAdmin, isSidebarOpen, collapsed, onNavigate 
     if ((item as NavDivider).kind === "divider") {
       return <hr key={index} className="my-2 border-sidebar-border" />;
     }
-    return <NavLink key={index} item={item as NavItem} collapsed={collapsed} onNavigate={onNavigate} />;
+    const navItem = item as NavItem;
+    return (
+      <NavLink
+        key={index}
+        item={navItem}
+        active={navItem.segment === activeSegment}
+        collapsed={collapsed}
+        onNavigate={onNavigate}
+      />
+    );
   };
 
   return (

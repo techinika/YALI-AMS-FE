@@ -121,7 +121,7 @@ const InviteUserModal: React.FC<InviteUserModalProps> = ({
                 placeholder="First or full name"
                 value={name}
                 onChange={(e) => setName(e.target.value)}
-                className="w-full min-h-[44px] pl-10 pr-4 py-2 text-sm border border-input bg-background rounded-lg focus:outline-none focus:ring-2 focus:ring-ring/30 focus:border-primary"
+                className="w-full min-h-[44px] pl-10 pr-4 py-2 text-base md:text-sm border border-input bg-background rounded-lg focus:outline-none focus:ring-2 focus:ring-ring/30 focus:border-primary"
                 disabled={isSubmitting}
               />
             </div>
@@ -139,7 +139,7 @@ const InviteUserModal: React.FC<InviteUserModalProps> = ({
                 placeholder="member@example.org"
                 value={email}
                 onChange={(e) => setEmail(e.target.value)}
-                className="w-full min-h-[44px] pl-10 pr-4 py-2 text-sm border border-input bg-background rounded-lg focus:outline-none focus:ring-2 focus:ring-ring/30 focus:border-primary"
+                className="w-full min-h-[44px] pl-10 pr-4 py-2 text-base md:text-sm border border-input bg-background rounded-lg focus:outline-none focus:ring-2 focus:ring-ring/30 focus:border-primary"
                 disabled={isSubmitting}
               />
             </div>

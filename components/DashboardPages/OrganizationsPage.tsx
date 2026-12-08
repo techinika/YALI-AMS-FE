@@ -119,7 +119,7 @@ function OrganizationsPage() {
 
   const userId = user?.id || "";
   const { data: workingSectorsData } = useQuery({
-    queryKey: ["working-sectors"],
+    queryKey: ["ref", "working_sectors"],
     queryFn: async () => {
       const { data, error } = await listWorkingSectors();
       if (error) throw error;
@@ -127,7 +127,7 @@ function OrganizationsPage() {
     },
   });
   const { data: countriesData } = useQuery({
-    queryKey: ["countries"],
+    queryKey: ["ref", "countries"],
     queryFn: async () => {
       const { data, error } = await listCountries();
       if (error) throw error;
@@ -135,7 +135,7 @@ function OrganizationsPage() {
     },
   });
   const { data: districtsData } = useQuery({
-    queryKey: ["districts"],
+    queryKey: ["ref", "districts"],
     queryFn: async () => {
       const { data, error } = await listDistricts();
       if (error) throw error;
@@ -143,7 +143,7 @@ function OrganizationsPage() {
     },
   });
   const { data: sectorsData } = useQuery({
-    queryKey: ["sectors", formData.districtId],
+    queryKey: ["ref", "sectors", formData.districtId],
     enabled: !!formData.districtId && formData.countryId === "RW",
     queryFn: async () => {
       const { data, error } = await listSectorsByDistrict(formData.districtId);
@@ -152,7 +152,7 @@ function OrganizationsPage() {
     },
   });
   const { data: statesData } = useQuery({
-    queryKey: ["states", formData.countryId],
+    queryKey: ["ref", "states", formData.countryId],
     enabled: !!formData.countryId && formData.countryId !== "RW",
     queryFn: async () => {
       const { data, error } = await listStatesByCountry(formData.countryId);
@@ -160,7 +160,7 @@ function OrganizationsPage() {
       return data ?? [];
     },
   });
-  const { data: orgData, refetch: orgRefetch } = useQuery({
+  const { data: orgData } = useQuery({
     queryKey: ["user-organizations", userId],
     enabled: !!userId,
     queryFn: async () => {
@@ -172,8 +172,16 @@ function OrganizationsPage() {
 
   const organizations = useMemo(() => orgData || [], [orgData]);
   const filteredOrgs = useMemo(() => {
-    if (!searchTerm) return organizations;
-    return organizations.filter((o: any) => o?.name?.toLowerCase().includes(searchTerm.toLowerCase()));
+    const q = searchTerm.trim().toLowerCase();
+    if (!q) return organizations;
+    return organizations.filter((o: any) => {
+      const sectors = (o?.workingSectors ?? []).map((s: any) => s?.name ?? "").join(" ");
+      const haystack = [o?.name, o?.country?.name, o?.countryId, o?.district?.name, sectors]
+        .filter(Boolean)
+        .join(" ")
+        .toLowerCase();
+      return haystack.includes(q);
+    });
   }, [organizations, searchTerm]);
 
   const countries = countriesData || [];
@@ -238,7 +246,6 @@ function OrganizationsPage() {
       setMobileFormOpen(false);
       await queryClient.invalidateQueries({ queryKey: ["user-organizations", userId] });
       await queryClient.invalidateQueries({ queryKey: ["organizations"] });
-      await orgRefetch();
     },
     onError: (error: unknown) => {
       toastError(error instanceof Error ? error.message : "Failed to save organization. Please try again.");
@@ -429,7 +436,7 @@ function OrganizationsPage() {
             <input
               type="search"
               aria-label="Search organizations"
-              className="w-full min-h-[44px] pl-10 pr-4 py-2.5 bg-card border border-input rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-ring/30 focus:border-primary"
+              className="w-full min-h-[44px] pl-10 pr-4 py-2.5 bg-card border border-input rounded-lg text-base md:text-sm focus:outline-none focus:ring-2 focus:ring-ring/30 focus:border-primary"
               placeholder="Search organizations..."
               value={searchTerm}
               onChange={(e) => setSearchTerm(e.target.value)}

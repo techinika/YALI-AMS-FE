@@ -184,13 +184,13 @@ export default function LoginForm() {
               </div>
 
               <div>
-                <div className="mb-1.5 flex items-center justify-between gap-3">
+                <div className="mb-1 flex items-center justify-between gap-3">
                   <label htmlFor="password" className="block text-sm font-medium text-foreground">
                     {t.auth.password}
                   </label>
                   <Link
                     href="/forgot-password"
-                    className="text-sm font-medium text-primary hover:text-brand-800 hover:underline"
+                    className="inline-flex min-h-[44px] items-center text-sm font-medium text-primary hover:text-brand-800 hover:underline -my-2"
                   >
                     {t.auth.forgotPassword}
                   </Link>
@@ -217,7 +217,7 @@ export default function LoginForm() {
                   <button
                     type="button"
                     onClick={() => setShowPassword((v) => !v)}
-                    className="absolute inset-y-0 right-0 flex items-center px-3 text-muted-foreground hover:text-foreground"
+                    className="absolute inset-y-0 right-0 flex min-w-[44px] items-center justify-center px-3 text-muted-foreground hover:text-foreground"
                     aria-label={showPassword ? t.auth.hidePassword : t.auth.showPassword}
                     aria-pressed={showPassword}
                     disabled={isLoading}

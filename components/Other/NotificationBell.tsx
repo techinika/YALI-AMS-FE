@@ -58,7 +58,7 @@ const NotificationBell = React.memo(() => {
     async (id: string) => {
       setOpen(false);
       openMutation.mutate(id);
-      router.push("/dashboard/notifications");
+      router.push(`/dashboard/notifications?id=${encodeURIComponent(id)}`);
     },
     [openMutation, router]
   );
@@ -68,21 +68,21 @@ const NotificationBell = React.memo(() => {
       <button
         type="button"
         onClick={() => setOpen((v) => !v)}
-        className="relative inline-flex h-10 w-10 items-center justify-center rounded-full text-foreground transition-colors hover:bg-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+        className="relative inline-flex h-11 w-11 sm:h-10 sm:w-10 items-center justify-center rounded-full text-foreground transition-colors hover:bg-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
         aria-label={unreadCount ? `Notifications, ${unreadCount} unread` : "Notifications"}
         aria-expanded={open}
         aria-haspopup="dialog"
       >
         <Bell className="h-5 w-5" aria-hidden="true" />
         {unreadCount > 0 && (
-          <span className="absolute -right-0.5 -top-0.5 flex h-[18px] min-w-[18px] items-center justify-center rounded-full bg-destructive px-1 text-[10px] font-bold text-destructive-foreground" aria-hidden="true">
+          <span className="absolute right-0.5 top-0.5 sm:-right-0.5 sm:-top-0.5 flex h-[18px] min-w-[18px] items-center justify-center rounded-full bg-destructive px-1 text-[10px] font-bold text-destructive-foreground" aria-hidden="true">
             {unreadCount > 9 ? "9+" : unreadCount}
           </span>
         )}
       </button>
 
       {open && (
-        <div role="dialog" aria-label="Notifications" className="absolute right-0 z-40 mt-2 w-80 overflow-hidden rounded-2xl border border-border bg-card shadow-xl sm:w-96">
+        <div role="dialog" aria-label="Notifications" className="absolute right-0 z-40 mt-2 w-[min(24rem,calc(100vw-1.5rem))] overflow-hidden rounded-2xl border border-border bg-card shadow-xl">
           <div className="flex items-center justify-between border-b border-border bg-muted/50 px-4 py-3">
             <h3 className="flex items-center text-sm font-bold text-foreground">
               <Bell className="mr-2 h-4 w-4 text-primary" aria-hidden="true" /> Notifications
@@ -110,7 +110,7 @@ const NotificationBell = React.memo(() => {
               ))
             )}
           </div>
-          <button type="button" onClick={() => { setOpen(false); router.push("/dashboard/notifications"); }} className="w-full bg-accent py-2.5 text-center text-xs font-bold text-accent-foreground transition-colors hover:bg-accent/80">
+          <button type="button" onClick={() => { setOpen(false); router.push("/dashboard/notifications"); }} className="w-full min-h-[44px] bg-accent py-3 text-center text-xs font-bold text-accent-foreground transition-colors hover:bg-accent/80">
             View all notifications
           </button>
         </div>

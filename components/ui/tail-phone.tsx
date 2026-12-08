@@ -47,7 +47,7 @@ export const PhoneInputTailwind = ({
           disabled={disabled}
           aria-invalid={error || undefined}
           aria-describedby={helperId}
-          className={`w-full min-h-[44px] sm:min-h-[40px] py-2 pr-3 pl-7 text-sm text-foreground bg-card border ${
+          className={`w-full min-h-[44px] sm:min-h-[40px] py-2 pr-3 pl-7 text-base md:text-sm text-foreground bg-card border ${
             error ? "border-red-500 focus:ring-red-500/30" : "border-input focus:ring-ring/30 focus:border-primary"
           } rounded-lg focus:outline-none focus:ring-2 transition-colors disabled:bg-muted disabled:cursor-not-allowed`}
         />

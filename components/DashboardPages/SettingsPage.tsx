@@ -11,6 +11,7 @@ import { PROFILE_LIST_SELECT } from "@/lib/data/profiles";
 import { toastSuccess, toastError } from "@/lib/toast";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
+import { useQueryClient } from "@tanstack/react-query";
 
 const AccountSecurity = () => {
   return (
@@ -45,6 +46,7 @@ const DeleteAccountModal = ({
   const [confirmFirstName, setConfirmFirstName] = useState("");
   const [isLoading, setIsLoading] = useState(false);
   const router = useRouter();
+  const qc = useQueryClient();
 
   useEffect(() => {
     const handler = (e: KeyboardEvent) => {
@@ -74,6 +76,7 @@ const DeleteAccountModal = ({
       const { error } = await supabase.rpc("delete_own_account");
       if (error) throw error;
       await supabase.auth.signOut();
+      qc.clear();
       toastSuccess("Your account has been deleted.");
       onClose();
       router.push("/");

@@ -167,7 +167,7 @@ export const Combobox = React.memo(
                 id={controlId}
                 ref={inputRef}
                 type="text"
-                className="flex-1 outline-none bg-transparent text-sm text-foreground min-w-0"
+                className="flex-1 outline-none bg-transparent text-base md:text-sm text-foreground min-w-0"
                 value={search}
                 onChange={(e) => setSearch(e.target.value)}
                 onKeyDown={handleKeyDown}

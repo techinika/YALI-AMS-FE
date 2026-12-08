@@ -164,12 +164,27 @@ export default function IndividualChatPage() {
 
   useEffect(() => {
     if (!activeConversation?.id) return;
-    const unsubscribe = subscribeToConversation(activeConversation.id, (incoming) => {
-      qc.setQueryData<ChatMessage[]>(["chat", "messages", activeConversation.id], (prev) => {
+    const conversationId = activeConversation.id;
+    const unsubscribe = subscribeToConversation(conversationId, (incoming) => {
+      qc.setQueryData<ChatMessage[]>(["chat", "messages", conversationId], (prev) => {
         if (!prev) return [incoming];
-        if (prev.some((m) => m.id === incoming.id || (m.content === incoming.content && m.sender_id === incoming.sender_id))) return prev;
+        if (
+          prev.some(
+            (m) =>
+              m.id === incoming.id ||
+              (m.id.startsWith("optimistic-") &&
+                m.content === incoming.content &&
+                m.sender_id === incoming.sender_id)
+          )
+        ) {
+          return prev;
+        }
         return [...prev, incoming];
       });
+      if (!incoming.sender) {
+        qc.invalidateQueries({ queryKey: ["chat", "messages", conversationId] });
+      }
+      qc.invalidateQueries({ queryKey: ["chat", "conversations"] });
     });
     return unsubscribe;
   }, [activeConversation?.id, qc]);
@@ -273,7 +288,7 @@ export default function IndividualChatPage() {
                 onChange={(e) => setChatSearch(e.target.value)}
                 placeholder="Search chats..."
                 aria-label="Search chats"
-                className="w-full min-h-[42px] rounded-lg border border-input bg-background py-2 pl-9 pr-3 text-sm text-foreground focus:border-primary focus:outline-none focus:ring-2 focus:ring-ring/30"
+                className="w-full min-h-[44px] md:min-h-[40px] rounded-lg border border-input bg-background py-2 pl-9 pr-3 text-base md:text-sm text-foreground focus:border-primary focus:outline-none focus:ring-2 focus:ring-ring/30"
               />
             </div>
             <div className="relative">
@@ -284,7 +299,7 @@ export default function IndividualChatPage() {
                 onChange={(e) => setUserSearch(e.target.value)}
                 placeholder="Start a chat with a member..."
                 aria-label="Find a member to message"
-                className="w-full min-h-[42px] rounded-lg border border-input bg-background py-2 pl-9 pr-3 text-sm text-foreground focus:border-primary focus:outline-none focus:ring-2 focus:ring-ring/30"
+                className="w-full min-h-[44px] md:min-h-[40px] rounded-lg border border-input bg-background py-2 pl-9 pr-3 text-base md:text-sm text-foreground focus:border-primary focus:outline-none focus:ring-2 focus:ring-ring/30"
               />
               {userSearch.trim().length > 0 && (
                 <div className="absolute left-0 right-0 top-full z-20 mt-1 max-h-56 overflow-y-auto rounded-lg border border-border bg-popover shadow-lg">
@@ -409,7 +424,7 @@ export default function IndividualChatPage() {
                   onChange={(e) => setMessageSearch(e.target.value)}
                   placeholder="Search messages..."
                   aria-label="Search messages"
-                  className="w-full min-h-[42px] rounded-lg border border-input bg-muted/40 py-2 pl-9 pr-3 text-sm text-foreground focus:border-primary focus:outline-none focus:ring-2 focus:ring-ring/30"
+                  className="w-full min-h-[44px] rounded-lg border border-input bg-muted/40 py-2 pl-9 pr-3 text-base text-foreground focus:border-primary focus:outline-none focus:ring-2 focus:ring-ring/30"
                 />
               </div>
             )}
@@ -464,7 +479,7 @@ export default function IndividualChatPage() {
               onChange={(e) => setDraft(e.target.value)}
               placeholder={`Message ${title}...`}
               autoComplete="off"
-              className="flex-1 min-h-[44px] rounded-xl border border-input bg-background px-3.5 py-2 text-sm text-foreground focus:border-primary focus:outline-none focus:ring-2 focus:ring-ring/30"
+              className="flex-1 min-h-[44px] rounded-xl border border-input bg-background px-3.5 py-2 text-base md:text-sm text-foreground focus:border-primary focus:outline-none focus:ring-2 focus:ring-ring/30"
             />
             <button
               type="submit"

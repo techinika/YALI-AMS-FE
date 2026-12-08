@@ -79,7 +79,7 @@ export default function Cohorts() {
                 value={name}
                 onChange={(e) => setName(e.target.value)}
                 aria-invalid={Boolean(errors.name)}
-                className="w-full min-h-[44px] sm:min-h-[40px] rounded-lg border border-input bg-card px-3 py-2 text-sm text-foreground focus:border-primary focus:outline-none focus:ring-2 focus:ring-ring/30"
+                className="w-full min-h-[44px] sm:min-h-[40px] rounded-lg border border-input bg-card px-3 py-2 text-base md:text-sm text-foreground focus:border-primary focus:outline-none focus:ring-2 focus:ring-ring/30"
                 required
               />
               <CustomInputError error={errors.name} />
@@ -94,7 +94,7 @@ export default function Cohorts() {
                 value={description}
                 onChange={(e) => setDescription(e.target.value)}
                 aria-invalid={Boolean(errors.description)}
-                className="w-full resize-none rounded-lg border border-input bg-card px-3 py-2 text-sm text-foreground focus:border-primary focus:outline-none focus:ring-2 focus:ring-ring/30"
+                className="w-full resize-none rounded-lg border border-input bg-card px-3 py-2 text-base md:text-sm text-foreground focus:border-primary focus:outline-none focus:ring-2 focus:ring-ring/30"
                 required
               />
               <CustomInputError error={errors.description} />

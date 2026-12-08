@@ -2,6 +2,7 @@
 
 import { useState } from "react";
 import { useRouter } from "next/navigation";
+import { useQueryClient } from "@tanstack/react-query";
 import { Eye, EyeOff, KeyRound, LoaderCircle } from "lucide-react";
 import { z } from "zod";
 import { PageHeader } from "../parts/PageHeader";
@@ -67,7 +68,7 @@ function PasswordField({
         <button
           type="button"
           onClick={onToggleShow}
-          className="absolute inset-y-0 right-0 flex items-center px-3 text-muted-foreground hover:text-foreground"
+          className="absolute inset-y-0 right-0 flex min-w-[44px] items-center justify-center px-3 text-muted-foreground hover:text-foreground"
           aria-label={showPassword ? `Hide ${label}` : `Show ${label}`}
           aria-pressed={showPassword}
         >
@@ -81,6 +82,7 @@ function PasswordField({
 
 export default function ChangePasswordPage() {
   const router = useRouter();
+  const qc = useQueryClient();
   const [form, setForm] = useState<FormState>({ currentPassword: "", newPassword: "", confirmPassword: "" });
   const [errors, setErrors] = useState<Errors>({});
   const [message, setMessage] = useState("");
@@ -130,6 +132,7 @@ export default function ChangePasswordPage() {
       }
       setMessage("Password updated successfully. Signing you out for security...");
       await supabase.auth.signOut();
+      qc.clear();
       router.push("/?reset=success");
       router.refresh();
     } catch {
@@ -140,17 +143,17 @@ export default function ChangePasswordPage() {
   };
 
   return (
-    <div className="container mx-auto p-4 md:p-8">
+    <div className="space-y-5">
       <PageHeader
         title="Change Password"
         description="Update your account password to keep your profile secure."
-        actionTitle={loading ? "Saving..." : "Save password"}
+        actionTitle=""
         Icon={KeyRound}
-        onAction={handleSubmit}
-        loading={loading}
-        disabled={loading}
+        onAction={() => {}}
+        loading={false}
+        disabled={true}
       />
-      <div className="mx-auto mt-4 w-full max-w-lg rounded-2xl border border-border bg-card p-6 shadow-sm sm:p-8">
+      <div className="mx-auto w-full max-w-lg rounded-2xl border border-border bg-card p-5 shadow-sm sm:p-8">
         <div aria-live="polite" aria-atomic="true" className="space-y-3 mb-5">
           {message && <div className="rounded-lg border border-green-200 bg-green-50 px-4 py-3 text-sm text-green-800" role="status">{message}</div>}
           {generalError && <div className="rounded-lg border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-800" role="alert">{generalError}</div>}

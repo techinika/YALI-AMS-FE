@@ -32,7 +32,7 @@ export const TextAreaField: React.FC<InputFieldProps> = ({
         onChange={onChange}
         rows={rows}
         placeholder={placeholder}
-        className="p-3 text-sm text-foreground border border-input rounded-lg focus:outline-none focus:ring-2 focus:ring-ring/30 focus:border-primary transition-colors bg-card"
+        className="p-3 text-base md:text-sm text-foreground border border-input rounded-lg focus:outline-none focus:ring-2 focus:ring-ring/30 focus:border-primary transition-colors bg-card"
       />
     </div>
   );

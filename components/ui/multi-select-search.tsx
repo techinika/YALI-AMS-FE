@@ -125,7 +125,7 @@ export const MultiSelectSearch: React.FC<Props> = React.memo(
             onFocus={() => !disabled && setOpen(true)}
             placeholder={value.length === 0 ? placeholder : ""}
             disabled={disabled}
-            className="flex-1 outline-none bg-transparent text-sm text-foreground min-w-[120px]"
+            className="flex-1 outline-none bg-transparent text-base md:text-sm text-foreground min-w-[120px]"
           />
 
           <ChevronDown size={16} className="text-muted-foreground shrink-0" aria-hidden="true" />

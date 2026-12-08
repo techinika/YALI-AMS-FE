@@ -29,8 +29,16 @@ function getFocusable(container: HTMLElement | null): HTMLElement[] {
   ).filter((el) => !el.hasAttribute("disabled") && el.tabIndex !== -1);
 }
 
-function isRouteActive(pathname: string, segment: string) {
-  return pathname === segment || (segment !== "/dashboard" && pathname.startsWith(segment + "/"));
+function getActiveMobileTab(pathname: string, tabs: { href: string }[]): string | null {
+  let best: string | null = null;
+  for (const tab of tabs) {
+    const matches =
+      pathname === tab.href || (tab.href !== "/dashboard" && pathname.startsWith(tab.href + "/"));
+    if (matches && (!best || tab.href.length > best.length)) {
+      best = tab.href;
+    }
+  }
+  return best;
 }
 
 export default function DashboardShell({ children }: { children: React.ReactNode }) {
@@ -107,6 +115,7 @@ export default function DashboardShell({ children }: { children: React.ReactNode
     ...(isAdmin ? [{ href: "/dashboard/members", label: "Members", icon: Users }] : [{ href: "/dashboard/chat/groups", label: "Groups", icon: Users }]),
     { href: "/dashboard/profile", label: "Profile", icon: UserCircle },
   ];
+  const activeMobileHref = getActiveMobileTab(pathname, mobileTabs);
 
   return (
     <div className="min-h-screen bg-background">
@@ -186,7 +195,7 @@ export default function DashboardShell({ children }: { children: React.ReactNode
           </div>
         </header>
 
-        <main id="main-content" tabIndex={-1} className="mx-auto w-full max-w-7xl flex-1 px-4 py-5 pb-24 outline-none sm:px-6 sm:py-6 lg:px-8 lg:pb-8">
+        <main id="main-content" tabIndex={-1} className="mx-auto w-full max-w-7xl flex-1 px-4 py-5 pb-[calc(5.5rem+env(safe-area-inset-bottom))] outline-none sm:px-6 sm:py-6 lg:px-8 lg:pb-8">
           {children}
         </main>
 
@@ -198,12 +207,12 @@ export default function DashboardShell({ children }: { children: React.ReactNode
       {/* Mobile thumb-zone bottom navigation bar */}
       <nav
         aria-label="Mobile quick navigation"
-        className="fixed bottom-0 left-0 right-0 z-30 border-t border-border bg-card/95 backdrop-blur supports-[backdrop-filter]:bg-card/90 lg:hidden"
+        className="fixed bottom-0 left-0 right-0 z-30 border-t border-border bg-card/95 pb-[env(safe-area-inset-bottom)] backdrop-blur supports-[backdrop-filter]:bg-card/90 lg:hidden"
       >
         <ul className="grid h-14 grid-cols-5 items-center px-1">
           {mobileTabs.map((tab) => {
             const Icon = tab.icon;
-            const active = isRouteActive(pathname, tab.href);
+            const active = tab.href === activeMobileHref;
             return (
               <li key={tab.href} className="h-full">
                 <Link

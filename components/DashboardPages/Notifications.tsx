@@ -1,7 +1,7 @@
 "use client";
 
 import React, { useCallback, useEffect, useMemo, useState } from "react";
-import { useRouter } from "next/navigation";
+import { useRouter, useSearchParams } from "next/navigation";
 import dayjs from "dayjs";
 import relativeTime from "dayjs/plugin/relativeTime";
 import { Bell, ArrowLeft, AlertTriangle, Settings, Clock, RefreshCw } from "lucide-react";
@@ -35,8 +35,10 @@ const NotificationIcon = ({ type }: { type?: string }) => {
 };
 
 function Notifications() {
-  const [currentNotificationId, setCurrentNotificationId] = useState<string | null>(null);
   const router = useRouter();
+  const searchParams = useSearchParams();
+  const deepLinkId = searchParams.get("id");
+  const [currentNotificationId, setCurrentNotificationId] = useState<string | null>(deepLinkId);
   const qc = useQueryClient();
 
   const { data, isLoading, isError, refetch } = useQuery({
@@ -75,15 +77,24 @@ function Notifications() {
     [sortedNotifications, openMutation]
   );
 
-  // Only pre-select the first notification on desktop viewports so mobile opens on the Inbox list.
+  // Sync with ?id= deep-link from NotificationBell; otherwise pre-select first on desktop only.
   useEffect(() => {
+    if (isLoading || sortedNotifications.length === 0) return;
+    if (deepLinkId) {
+      const target = sortedNotifications.find((n) => n.id === deepLinkId);
+      if (target) {
+        setCurrentNotificationId(target.id);
+        if (!target.opened) openMutation.mutate(target.id);
+        return;
+      }
+    }
     if (typeof window === "undefined") return;
     if (!window.matchMedia("(min-width: 1024px)").matches) return;
-    if (!currentNotificationId && sortedNotifications.length > 0 && !isLoading) {
+    if (!currentNotificationId) {
       const firstUnread = sortedNotifications.find((n) => !n.opened);
       setCurrentNotificationId((firstUnread ?? sortedNotifications[0]).id);
     }
-  }, [sortedNotifications, currentNotificationId, isLoading]);
+  }, [deepLinkId, sortedNotifications, currentNotificationId, isLoading, openMutation]);
 
   return (
     <div className="flex flex-col gap-4">
@@ -202,13 +213,24 @@ function Notifications() {
                   {selectedNotification.message}
                 </div>
                 {selectedNotification.link && (
-                  <button
-                    type="button"
-                    onClick={() => router.push(selectedNotification.link!)}
-                    className="min-h-[44px] px-5 py-2 bg-primary text-primary-foreground text-sm font-semibold rounded-lg hover:bg-primary/90 transition-colors"
-                  >
-                    Open
-                  </button>
+                  selectedNotification.link.startsWith("/") ? (
+                    <button
+                      type="button"
+                      onClick={() => router.push(selectedNotification.link!)}
+                      className="min-h-[44px] w-full sm:w-auto px-5 py-2 bg-primary text-primary-foreground text-sm font-semibold rounded-lg hover:bg-primary/90 transition-colors"
+                    >
+                      Open
+                    </button>
+                  ) : /^https?:\/\//i.test(selectedNotification.link) ? (
+                    <a
+                      href={selectedNotification.link}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="inline-flex min-h-[44px] w-full sm:w-auto items-center justify-center px-5 py-2 bg-primary text-primary-foreground text-sm font-semibold rounded-lg hover:bg-primary/90 transition-colors"
+                    >
+                      Open
+                    </a>
+                  ) : null
                 )}
               </div>
             ) : (

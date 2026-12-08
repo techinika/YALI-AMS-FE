@@ -113,7 +113,10 @@ export const GroupChatsPage = () => {
       setDraft("");
     },
     onError: () => toastError("Failed to send message."),
-    onSettled: () => qc.invalidateQueries({ queryKey: ["chat", "messages"] }),
+    onSettled: () => {
+      qc.invalidateQueries({ queryKey: ["chat", "messages"] });
+      qc.invalidateQueries({ queryKey: ["chat", "conversations"] });
+    },
   });
 
   useEffect(() => {
@@ -124,6 +127,9 @@ export const GroupChatsPage = () => {
         if (list.some((m) => m.id === incoming.id)) return list;
         return [...list, incoming];
       });
+      if (!incoming.sender) {
+        qc.invalidateQueries({ queryKey: ["chat", "messages", activeId] });
+      }
       qc.invalidateQueries({ queryKey: ["chat", "conversations"] });
     });
     return unsubscribe;
@@ -179,7 +185,7 @@ export const GroupChatsPage = () => {
 
   const joinRequests = groupMembers.filter((m) => m.status === "admin_approval_pending");
   const memberIds = new Set(groupMembers.map((m) => m.user_id));
-  const canChat = activeGroup ? activeGroup.my_status === "approved" || !activeGroup.my_status : false;
+  const canChat = activeGroup?.my_status === "approved";
 
   const openGroup = (group: ConversationSummary) => {
     if (group.my_status === "approved") {
@@ -235,7 +241,7 @@ export const GroupChatsPage = () => {
                 onChange={(e) => setSearch(e.target.value)}
                 placeholder="Explore groups..."
                 aria-label="Search groups"
-                className="w-full min-h-[42px] rounded-lg border border-input bg-background py-2 pl-9 pr-3 text-sm text-foreground focus:border-primary focus:outline-none focus:ring-2 focus:ring-ring/30"
+                className="w-full min-h-[44px] md:min-h-[40px] rounded-lg border border-input bg-background py-2 pl-9 pr-3 text-base md:text-sm text-foreground focus:border-primary focus:outline-none focus:ring-2 focus:ring-ring/30"
               />
             </div>
           </div>
@@ -374,7 +380,7 @@ export const GroupChatsPage = () => {
                   onChange={(e) => setDraft(e.target.value)}
                   disabled={!canChat}
                   placeholder={canChat ? `Message ${activeGroup.name}...` : "You are not a member of this group"}
-                  className="flex-1 min-h-[44px] rounded-xl border border-input bg-background px-3.5 py-2 text-sm text-foreground focus:border-primary focus:outline-none focus:ring-2 focus:ring-ring/30 disabled:cursor-not-allowed disabled:opacity-60"
+                  className="flex-1 min-h-[44px] rounded-xl border border-input bg-background px-3.5 py-2 text-base md:text-sm text-foreground focus:border-primary focus:outline-none focus:ring-2 focus:ring-ring/30 disabled:cursor-not-allowed disabled:opacity-60"
                 />
                 <button
                   type="submit"
@@ -506,7 +512,7 @@ export const GroupChatsPage = () => {
                 onChange={(e) => setInviteSearch(e.target.value)}
                 placeholder="Search members by name..."
                 aria-label="Search members to invite"
-                className="w-full min-h-[42px] rounded-lg border border-input bg-background py-2 pl-9 pr-3 text-sm text-foreground focus:border-primary focus:outline-none focus:ring-2 focus:ring-ring/30"
+                className="w-full min-h-[44px] md:min-h-[40px] rounded-lg border border-input bg-background py-2 pl-9 pr-3 text-base md:text-sm text-foreground focus:border-primary focus:outline-none focus:ring-2 focus:ring-ring/30"
               />
             </div>
             <ul className="mt-2 max-h-56 space-y-2 overflow-y-auto">

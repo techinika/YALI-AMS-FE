@@ -53,10 +53,17 @@ export function useCurrentUser(): CurrentUser {
 
   useEffect(() => {
     const supabase = getSupabaseBrowserClient();
+    let prevUserId: string | undefined;
     const {
       data: { subscription },
-    } = supabase.auth.onAuthStateChange(() => {
-      qc.invalidateQueries({ queryKey: QUERY_KEY });
+    } = supabase.auth.onAuthStateChange((event, session) => {
+      const nextUserId = session?.user?.id;
+      if (event === "SIGNED_OUT" || (prevUserId && nextUserId && prevUserId !== nextUserId)) {
+        qc.clear();
+      } else {
+        qc.invalidateQueries({ queryKey: QUERY_KEY });
+      }
+      prevUserId = nextUserId;
     });
     return () => {
       subscription.unsubscribe();

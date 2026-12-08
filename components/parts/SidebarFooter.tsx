@@ -2,6 +2,7 @@
 
 import { getSupabaseBrowserClient } from "@/lib/data/client";
 import { useCurrentUser } from "@/lib/data/use-current-user";
+import { useQueryClient } from "@tanstack/react-query";
 import { useRouter } from "next/navigation";
 import { LogOut, CircleUserRound } from "lucide-react";
 
@@ -35,10 +36,12 @@ const AccountPreview = ({ mini }: { mini: boolean }) => {
 
 export default function SidebarFooterAccount({ mini }: { mini: boolean }) {
   const router = useRouter();
+  const qc = useQueryClient();
 
   const handleLogout = async () => {
     const supabase = getSupabaseBrowserClient();
     await supabase.auth.signOut();
+    qc.clear();
     router.push("/");
     router.refresh();
   };

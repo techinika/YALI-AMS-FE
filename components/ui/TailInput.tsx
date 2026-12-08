@@ -36,7 +36,7 @@ export const TailwindInput = React.memo(
     const inputId = id || generatedId;
     const helperId = helperText ? `${inputId}-helper` : undefined;
 
-    const baseClasses = `w-full px-3 py-2 text-sm text-foreground bg-card border ${
+    const baseClasses = `w-full px-3 py-2 text-base md:text-sm text-foreground bg-card border ${
       error ? "border-red-500 focus:ring-red-500/30" : "border-input focus:ring-ring/30 focus:border-primary"
     } rounded-lg focus:outline-none focus:ring-2 transition-colors disabled:bg-muted disabled:text-muted-foreground disabled:cursor-not-allowed`;
 
