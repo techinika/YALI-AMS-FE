@@ -23,10 +23,65 @@ const schema = z
   });
 
 type Errors = Partial<Record<keyof z.infer<typeof schema>, string>>;
+type FormState = { currentPassword: string; newPassword: string; confirmPassword: string };
+
+type PasswordFieldProps = {
+  id: keyof FormState;
+  label: string;
+  autoComplete: string;
+  value: string;
+  error?: string;
+  showPassword: boolean;
+  loading: boolean;
+  onChange: (e: React.ChangeEvent<HTMLInputElement>) => void;
+  onToggleShow: () => void;
+};
+
+function PasswordField({
+  id,
+  label,
+  autoComplete,
+  value,
+  error,
+  showPassword,
+  loading,
+  onChange,
+  onToggleShow,
+}: PasswordFieldProps) {
+  return (
+    <div>
+      <label htmlFor={id} className="mb-1.5 block text-sm font-medium text-foreground">{label}</label>
+      <div className="relative">
+        <input
+          id={id}
+          name={id}
+          type={showPassword ? "text" : "password"}
+          autoComplete={autoComplete}
+          value={value}
+          onChange={onChange}
+          aria-invalid={Boolean(error)}
+          aria-describedby={error ? `${id}-error` : undefined}
+          disabled={loading}
+          className="block w-full rounded-xl border border-input bg-background px-4 py-3 pr-12 text-foreground shadow-sm placeholder:text-muted-foreground focus:border-ring focus:ring-2 focus:ring-ring/30 disabled:cursor-not-allowed disabled:opacity-60"
+        />
+        <button
+          type="button"
+          onClick={onToggleShow}
+          className="absolute inset-y-0 right-0 flex items-center px-3 text-muted-foreground hover:text-foreground"
+          aria-label={showPassword ? `Hide ${label}` : `Show ${label}`}
+          aria-pressed={showPassword}
+        >
+          {showPassword ? <EyeOff className="h-5 w-5" aria-hidden="true" /> : <Eye className="h-5 w-5" aria-hidden="true" />}
+        </button>
+      </div>
+      {error && <p id={`${id}-error`} className="mt-1.5 text-sm text-red-700" role="alert">{error}</p>}
+    </div>
+  );
+}
 
 export default function ChangePasswordPage() {
   const router = useRouter();
-  const [form, setForm] = useState({ currentPassword: "", newPassword: "", confirmPassword: "" });
+  const [form, setForm] = useState<FormState>({ currentPassword: "", newPassword: "", confirmPassword: "" });
   const [errors, setErrors] = useState<Errors>({});
   const [message, setMessage] = useState("");
   const [generalError, setGeneralError] = useState("");
@@ -84,38 +139,6 @@ export default function ChangePasswordPage() {
     }
   };
 
-  const Field = ({
-    id, label, autoComplete, showKey, value, error,
-  }: { id: keyof typeof form; label: string; autoComplete: string; showKey: "current" | "next" | "confirm"; value: string; error?: string }) => (
-    <div>
-      <label htmlFor={id} className="mb-1.5 block text-sm font-medium text-foreground">{label}</label>
-      <div className="relative">
-        <input
-          id={id}
-          name={id}
-          type={show[showKey] ? "text" : "password"}
-          autoComplete={autoComplete}
-          value={value}
-          onChange={onChange}
-          aria-invalid={Boolean(error)}
-          aria-describedby={error ? `${id}-error` : undefined}
-          disabled={loading}
-          className="block w-full rounded-xl border border-input bg-background px-4 py-3 pr-12 text-foreground shadow-sm placeholder:text-muted-foreground focus:border-ring focus:ring-2 focus:ring-ring/30 disabled:cursor-not-allowed disabled:opacity-60"
-        />
-        <button
-          type="button"
-          onClick={() => setShow((s) => ({ ...s, [showKey]: !s[showKey] }))}
-          className="absolute inset-y-0 right-0 flex items-center px-3 text-muted-foreground hover:text-foreground"
-          aria-label={show[showKey] ? `Hide ${label}` : `Show ${label}`}
-          aria-pressed={show[showKey]}
-        >
-          {show[showKey] ? <EyeOff className="h-5 w-5" aria-hidden="true" /> : <Eye className="h-5 w-5" aria-hidden="true" />}
-        </button>
-      </div>
-      {error && <p id={`${id}-error`} className="mt-1.5 text-sm text-red-700" role="alert">{error}</p>}
-    </div>
-  );
-
   return (
     <div className="container mx-auto p-4 md:p-8">
       <PageHeader
@@ -133,9 +156,39 @@ export default function ChangePasswordPage() {
           {generalError && <div className="rounded-lg border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-800" role="alert">{generalError}</div>}
         </div>
         <form className="space-y-5" onSubmit={(e) => { e.preventDefault(); handleSubmit(); }} noValidate>
-          <Field id="currentPassword" label="Current password" autoComplete="current-password" showKey="current" value={form.currentPassword} error={errors.currentPassword} />
-          <Field id="newPassword" label="New password (min 8 characters)" autoComplete="new-password" showKey="next" value={form.newPassword} error={errors.newPassword} />
-          <Field id="confirmPassword" label="Confirm new password" autoComplete="new-password" showKey="confirm" value={form.confirmPassword} error={errors.confirmPassword} />
+          <PasswordField
+            id="currentPassword"
+            label="Current password"
+            autoComplete="current-password"
+            value={form.currentPassword}
+            error={errors.currentPassword}
+            showPassword={show.current}
+            loading={loading}
+            onChange={onChange}
+            onToggleShow={() => setShow((s) => ({ ...s, current: !s.current }))}
+          />
+          <PasswordField
+            id="newPassword"
+            label="New password (min 8 characters)"
+            autoComplete="new-password"
+            value={form.newPassword}
+            error={errors.newPassword}
+            showPassword={show.next}
+            loading={loading}
+            onChange={onChange}
+            onToggleShow={() => setShow((s) => ({ ...s, next: !s.next }))}
+          />
+          <PasswordField
+            id="confirmPassword"
+            label="Confirm new password"
+            autoComplete="new-password"
+            value={form.confirmPassword}
+            error={errors.confirmPassword}
+            showPassword={show.confirm}
+            loading={loading}
+            onChange={onChange}
+            onToggleShow={() => setShow((s) => ({ ...s, confirm: !s.confirm }))}
+          />
           <button
             type="submit"
             disabled={loading}
