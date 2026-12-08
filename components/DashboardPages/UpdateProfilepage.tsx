@@ -3,7 +3,7 @@
 import { useEffect, useRef, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useSearchParams } from "next/navigation";
-import { Edit2, Save, Upload, X } from "lucide-react";
+import { Edit2, RotateCcw, Save, Sparkles, Upload, X } from "lucide-react";
 import Loading from "@/app/loading";
 import { PageHeader } from "../parts/PageHeader";
 import { TextAreaField } from "../ui/textarea";
@@ -25,6 +25,8 @@ import {
 } from "@/lib/data/reference";
 import { listOrganizations, listUserOrganizations } from "@/lib/data/organizations";
 import { fileToAvatar, updateMember } from "@/lib/data/members-admin";
+import { generateProfileBio } from "@/lib/data/matchmaking";
+import { toastError, toastSuccess } from "@/lib/toast";
 
 type FormValues = {
   firstName: string;
@@ -113,6 +115,7 @@ export default function UpdateProfilePage() {
   const [imagePreview, setImagePreview] = useState<string | null>(null);
   const [avatarFile, setAvatarFile] = useState<File | null>(null);
   const [message, setMessage] = useState<{ kind: "success" | "error"; text: string } | null>(null);
+  const [previousBio, setPreviousBio] = useState<string | null>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
 
   const { data: profile, isLoading: profileLoading } = useQuery({
@@ -228,6 +231,38 @@ export default function UpdateProfilePage() {
       await qc.invalidateQueries({ queryKey: ["profiles"] });
     },
     onError: (error: Error) => setMessage({ kind: "error", text: error.message }),
+  });
+
+  const bioAssist = useMutation({
+    mutationFn: async (mode: "draft" | "polish" | "shorten") => {
+      const trackName = tracks.find((t: any) => String(t.id) === values.trackId)?.name;
+      const cohortName = cohorts.find((c: any) => String(c.id) === values.cohortId)?.name;
+      const countryName = countries.find((c: any) => String(c.id) === values.countryId)?.name;
+      const districtName = districts.find((d: any) => String(d.id) === values.districtId)?.name;
+      const orgContext = userOrganizations.map((uo: any) => ({
+        name: uo?.organization?.name,
+        position: uo?.position,
+        relation: uo?.relation,
+      }));
+      return generateProfileBio({
+        firstName: values.firstName.trim(),
+        lastName: values.lastName.trim(),
+        track: trackName ?? undefined,
+        cohort: cohortName ?? undefined,
+        country: countryName ?? undefined,
+        district: districtName ?? undefined,
+        organizations: orgContext,
+        currentBio: values.bio.trim(),
+        mode,
+      });
+    },
+    onSuccess: ({ bio }) => {
+      setPreviousBio(values.bio);
+      setValues((prev) => ({ ...prev, bio: bio.slice(0, 500) }));
+      setErrors((prev) => ({ ...prev, bio: undefined }));
+      toastSuccess("Bio updated. Review and save changes when ready.");
+    },
+    onError: (error: Error) => toastError(error.message || "Could not generate bio."),
   });
 
   const update = (id: keyof FormValues) => (e: React.ChangeEvent<HTMLInputElement | HTMLTextAreaElement | HTMLSelectElement>) => {
@@ -401,6 +436,62 @@ export default function UpdateProfilePage() {
               name="bio"
               rows={5}
             />
+            <div className="mt-2 flex flex-wrap items-center justify-between gap-2">
+              <div className="flex flex-wrap items-center gap-2">
+                {values.bio.trim().length === 0 ? (
+                  <button
+                    type="button"
+                    onClick={() => bioAssist.mutate("draft")}
+                    disabled={bioAssist.isPending}
+                    className="inline-flex min-h-[38px] items-center gap-1.5 rounded-lg border border-primary/40 bg-primary/5 px-3 py-1.5 text-xs font-semibold text-primary transition hover:bg-primary/10 disabled:opacity-50"
+                  >
+                    <Sparkles className="h-3.5 w-3.5" aria-hidden="true" />
+                    {bioAssist.isPending ? "Drafting..." : "Draft bio with AI"}
+                  </button>
+                ) : (
+                  <>
+                    <button
+                      type="button"
+                      onClick={() => bioAssist.mutate("polish")}
+                      disabled={bioAssist.isPending}
+                      className="inline-flex min-h-[38px] items-center gap-1.5 rounded-lg border border-primary/40 bg-primary/5 px-3 py-1.5 text-xs font-semibold text-primary transition hover:bg-primary/10 disabled:opacity-50"
+                    >
+                      <Sparkles className="h-3.5 w-3.5" aria-hidden="true" />
+                      {bioAssist.isPending ? "Polishing..." : "Polish with AI"}
+                    </button>
+                    {values.bio.length > 260 && (
+                      <button
+                        type="button"
+                        onClick={() => bioAssist.mutate("shorten")}
+                        disabled={bioAssist.isPending}
+                        className="inline-flex min-h-[38px] items-center gap-1.5 rounded-lg border border-border bg-background px-3 py-1.5 text-xs font-medium text-foreground transition hover:bg-accent disabled:opacity-50"
+                      >
+                        Shorten
+                      </button>
+                    )}
+                  </>
+                )}
+                {previousBio !== null && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setValues((prev) => ({ ...prev, bio: previousBio }));
+                      setPreviousBio(null);
+                    }}
+                    className="inline-flex min-h-[38px] items-center gap-1 rounded-lg px-2.5 py-1.5 text-xs font-medium text-muted-foreground transition hover:text-foreground"
+                  >
+                    <RotateCcw className="h-3.5 w-3.5" aria-hidden="true" /> Undo
+                  </button>
+                )}
+              </div>
+              <span
+                className={`text-xs tabular-nums ${
+                  values.bio.length > 500 ? "font-semibold text-red-600" : "text-muted-foreground"
+                }`}
+              >
+                {values.bio.length}/500
+              </span>
+            </div>
             {errors.bio && <p className="mt-1.5 text-xs text-red-600">{errors.bio}</p>}
           </div>
         </div>

@@ -1,7 +1,7 @@
 "use client";
 import React, { useMemo, useState, useCallback, useId } from "react";
 import { PageHeader } from "../parts/PageHeader";
-import { Download, Edit, Eye, Mail, MessageCircle, RefreshCw, Search, Trash2, UserPlus } from "lucide-react";
+import { Download, Edit, Eye, Mail, MessageCircle, RefreshCw, Search, Sparkles, Trash2, UserPlus, X } from "lucide-react";
 import { EmptyState } from "../parts/EmptyState";
 import { CardSkeleton, TableRowSkeleton } from "../ui/skeleton";
 import { FilterDropdown } from "../ui/filter-dropdown";
@@ -16,6 +16,7 @@ import { listProfiles, profileToMember } from "@/lib/data/profiles";
 import { deleteMember, exportMembers, reinviteMember } from "@/lib/data/members-admin";
 import { getOrCreateDirectConversation } from "@/lib/data/chat";
 import { listCohorts, listTracks } from "@/lib/data/reference";
+import { parseDirectorySearch } from "@/lib/data/matchmaking";
 import { useCurrentUser } from "@/lib/data/use-current-user";
 
 function csvCell(value: unknown) {
@@ -149,18 +150,59 @@ const MembersPage = () => {
   const [currentPage, setCurrentPage] = useState(1);
   const MEMBERS_PER_PAGE = 20;
 
+  const [aiQuery, setAiQuery] = useState("");
+  const [aiSummary, setAiSummary] = useState<string | null>(null);
+
   const { data: cohortsRes } = useQuery({ queryKey: ["ref", "cohorts"], queryFn: async () => (await listCohorts()).data ?? [] });
   const { data: tracksRes } = useQuery({ queryKey: ["ref", "tracks"], queryFn: async () => (await listTracks()).data ?? [] });
-  const cohorts = (cohortsRes ?? []) as Array<{ id: string | number; name: string }>;
-  const tracks = (tracksRes ?? []) as Array<{ id: string; name: string }>;
+  const cohorts = useMemo(() => (cohortsRes ?? []) as Array<{ id: string | number; name: string }>, [cohortsRes]);
+  const tracks = useMemo(() => (tracksRes ?? []) as Array<{ id: string; name: string }>, [tracksRes]);
+
+  const selectedCohortId = useMemo(
+    () => cohorts.find((c) => c.name === filters.cohort)?.id,
+    [cohorts, filters.cohort]
+  );
+  const selectedTrackId = useMemo(
+    () => tracks.find((t) => t.name === filters.track)?.id,
+    [tracks, filters.track]
+  );
 
   const { data: profilesRes, isLoading, isError, refetch } = useQuery({
-    queryKey: ["profiles", currentPage, searchTerm],
+    queryKey: ["profiles", currentPage, searchTerm, selectedCohortId ?? "", selectedTrackId ?? "", filters.status],
     queryFn: async () => {
-      const res = await listProfiles({ page: currentPage, limit: MEMBERS_PER_PAGE, search: searchTerm || undefined });
+      const res = await listProfiles({
+        page: currentPage,
+        limit: MEMBERS_PER_PAGE,
+        search: searchTerm || undefined,
+        cohortId: selectedCohortId,
+        trackId: selectedTrackId,
+        status: filters.status || undefined,
+      });
       if (res.error) throw res.error;
       return { data: (res.data ?? []).map(profileToMember) as Member[], count: res.count ?? 0 };
     },
+  });
+
+  const smartSearch = useMutation({
+    mutationFn: () =>
+      parseDirectorySearch({
+        query: aiQuery,
+        cohorts: cohorts.map((c) => c.name),
+        tracks: tracks.map((t) => t.name),
+        isAdmin,
+      }),
+    onSuccess: (parsed) => {
+      setSearchTerm(parsed.search);
+      setFilters((prev) => ({
+        ...prev,
+        cohort: parsed.cohort,
+        track: parsed.track,
+        status: isAdmin ? parsed.status : "",
+      }));
+      setCurrentPage(1);
+      setAiSummary(parsed.explanation);
+    },
+    onError: (error: Error) => toastError(error.message || "AI search failed."),
   });
 
   const members = useMemo(() => profilesRes?.data ?? [], [profilesRes]);
@@ -307,38 +349,82 @@ const MembersPage = () => {
       />
 
       <div className="bg-card border border-border p-4 sm:p-5 rounded-xl space-y-4">
+        <form
+          onSubmit={(e) => {
+            e.preventDefault();
+            if (aiQuery.trim().length >= 2) smartSearch.mutate();
+          }}
+          className="flex flex-col sm:flex-row gap-2"
+        >
+          <div className="relative flex-1">
+            <Sparkles className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-primary" aria-hidden="true" />
+            <input
+              type="search"
+              value={aiQuery}
+              onChange={(e) => setAiQuery(e.target.value)}
+              placeholder='Try AI search: e.g. "agritech founders in Kigali" or "Cohort 10 civic leadership"'
+              aria-label="Ask AI to filter members"
+              className="w-full min-h-[44px] sm:min-h-[40px] pl-9 pr-3 py-2 text-base md:text-sm bg-background border border-input rounded-lg focus:outline-none focus:ring-2 focus:ring-ring/30 focus:border-primary"
+            />
+          </div>
+          <button
+            type="submit"
+            disabled={smartSearch.isPending || aiQuery.trim().length < 2}
+            className="inline-flex min-h-[44px] sm:min-h-[40px] items-center justify-center gap-2 rounded-lg bg-primary px-4 py-2 text-sm font-semibold text-primary-foreground transition hover:bg-primary/90 disabled:cursor-not-allowed disabled:opacity-50"
+          >
+            <Sparkles className="h-4 w-4" aria-hidden="true" />
+            {smartSearch.isPending ? "Filtering..." : "AI Filter"}
+          </button>
+        </form>
+
+        {aiSummary && (
+          <div className="flex items-center justify-between gap-2 rounded-lg border border-primary/25 bg-primary/5 px-3 py-2 text-xs text-foreground">
+            <span>
+              <strong className="font-semibold text-primary">AI Filter:</strong> {aiSummary}
+            </span>
+            <button
+              type="button"
+              onClick={() => setAiSummary(null)}
+              aria-label="Dismiss AI filter note"
+              className="rounded p-1 text-muted-foreground hover:text-foreground"
+            >
+              <X className="h-3.5 w-3.5" aria-hidden="true" />
+            </button>
+          </div>
+        )}
+
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-12 gap-3 items-end">
           <div className="sm:col-span-2 lg:col-span-4">
             <label htmlFor={searchInputId} className="text-xs font-medium text-muted-foreground mb-1 flex items-center gap-1.5">
               <Search className="w-3.5 h-3.5" aria-hidden="true" />
-              Search (Name or Email)
+              Keyword Search (Name, Email, Org, Sector)
             </label>
             <input
               id={searchInputId}
               type="search"
-              placeholder="Search by name or email..."
+              placeholder="Search by name, email, org..."
               value={searchTerm}
               onChange={(e) => { setSearchTerm(e.target.value); setCurrentPage(1); }}
-              className="w-full min-h-[44px] sm:min-h-[40px] px-3 py-2 text-sm bg-background border border-input rounded-lg focus:outline-none focus:ring-2 focus:ring-ring/30 focus:border-primary"
+              className="w-full min-h-[44px] sm:min-h-[40px] px-3 py-2 text-base md:text-sm bg-background border border-input rounded-lg focus:outline-none focus:ring-2 focus:ring-ring/30 focus:border-primary"
             />
           </div>
 
           <div className="lg:col-span-2">
-            <FilterDropdown title="Cohort" options={cohorts} onChange={(e) => setFilters((p) => ({ ...p, cohort: e.target.value }))} value={filters.cohort} />
+            <FilterDropdown title="Cohort" options={cohorts} onChange={(e) => { setFilters((p) => ({ ...p, cohort: e.target.value })); setCurrentPage(1); }} value={filters.cohort} />
           </div>
           <div className="lg:col-span-2">
-            <FilterDropdown title="Track" options={tracks} onChange={(e) => setFilters((p) => ({ ...p, track: e.target.value }))} value={filters.track} />
+            <FilterDropdown title="Track" options={tracks} onChange={(e) => { setFilters((p) => ({ ...p, track: e.target.value })); setCurrentPage(1); }} value={filters.track} />
           </div>
           {isAdmin && (
             <div className="lg:col-span-2">
-              <FilterDropdown title="Status" options={USER_STATUSES || []} onChange={(e) => setFilters((p) => ({ ...p, status: e.target.value }))} value={filters.status} />
+              <FilterDropdown title="Status" options={USER_STATUSES || []} onChange={(e) => { setFilters((p) => ({ ...p, status: e.target.value })); setCurrentPage(1); }} value={filters.status} />
             </div>
           )}
 
           <div className={isAdmin ? "lg:col-span-2" : "lg:col-span-4"}>
             <button
               type="button"
-              onClick={() => { setSearchTerm(""); setFilters({ country: "", cohort: "", track: "", status: "" }); setCurrentPage(1); }}
+              onClick={() => { setSearchTerm(""); setAiQuery(""); setAiSummary(null); setFilters({ country: "", cohort: "", track: "", status: "" }); setCurrentPage(1); }}
               className="w-full min-h-[44px] sm:min-h-[40px] px-3 py-2 text-sm font-medium text-foreground bg-card hover:bg-accent border border-border rounded-lg transition-colors"
             >
               Clear Filters

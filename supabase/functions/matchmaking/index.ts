@@ -1,12 +1,7 @@
-// Interest matching.
-//
-// The AMS matches a member's interests against the rest of the community. When
-// an embeddings provider is configured (MATCHMAKING_AI_KEY) the caller can pass
-// `embedding`; otherwise the function falls back to deterministic scoring over
-// `profiles.search_text`, track, cohort, district and sector.
+// Interest matching Edge Function (updated for short domain tokens, group chat matching, and optional Gemini embeddings).
 //
 // Input: { interests: string[], description?: string }
-// Output: { requestId, summary, matches: [{ user, score, reason }] }
+// Output: { requestId, summary, matches: [{ user, score, reason }], groupMatches: [{ group, score, reason }] }
 
 import { createClient } from "npm:@supabase/supabase-js@2";
 
@@ -23,14 +18,28 @@ function json(body: unknown, status = 200) {
   });
 }
 
-const STOP_WORDS = new Set(["and", "the", "for", "with", "from", "your", "into", "about"]);
+const STOP_WORDS = new Set(["and", "the", "for", "with", "from", "your", "into", "about", "in", "on", "of", "to", "a", "an", "or"]);
+const SHORT_DOMAIN_TOKENS = new Set([
+  "ai", "ml", "ui", "ux", "hr", "pr", "it", "law", "tax", "esg", "ict", "ngo", "sme", "gis", "bio", "ops", "dev", "web", "app"
+]);
 
 function tokens(input: string): string[] {
   return input
     .toLowerCase()
     .split(/[^a-z0-9+]+/i)
     .map((t) => t.trim())
-    .filter((t) => t.length >= 4 && !STOP_WORDS.has(t));
+    .filter((t) => !STOP_WORDS.has(t) && (t.length >= 4 || SHORT_DOMAIN_TOKENS.has(t)));
+}
+
+function escapeRegex(value: string): string {
+  return value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+}
+
+function hasTerm(haystack: string, term: string): boolean {
+  if (term.length <= 3) {
+    return new RegExp(`\\b${escapeRegex(term)}\\b`, "i").test(haystack);
+  }
+  return haystack.includes(term);
 }
 
 type Candidate = {
@@ -43,6 +52,13 @@ type Candidate = {
   cohort_id: number | null;
   district_id: string | null;
   sector_id: string | null;
+};
+
+type GroupCandidate = {
+  id: string;
+  name: string | null;
+  description: string | null;
+  interests: string[] | null;
 };
 
 Deno.serve(async (req) => {
@@ -72,26 +88,29 @@ Deno.serve(async (req) => {
       return json({ error: "Select at least one interest or describe your goals." }, 400);
     }
 
-    const { data: myProfile } = await admin
-      .from("profiles")
-      .select("id, track_id, cohort_id, district_id, sector_id")
-      .eq("id", me)
-      .maybeSingle();
+    const [{ data: myProfile }, { data: candidates, error: candidateError }, { data: groupRows }] = await Promise.all([
+      admin.from("profiles").select("id, track_id, cohort_id, district_id, sector_id").eq("id", me).maybeSingle(),
+      admin
+        .from("profiles")
+        .select("id, first_name, last_name, avatar_path, search_text, track_id, cohort_id, district_id, sector_id")
+        .neq("id", me)
+        .neq("status", "deleted")
+        .in("status", ["active", "inactive"])
+        .limit(1000),
+      admin
+        .from("conversations")
+        .select("id, name, description, interests")
+        .eq("type", "group")
+        .limit(200),
+    ]);
 
-    const { data: candidates, error: candidateError } = await admin
-      .from("profiles")
-      .select("id, first_name, last_name, avatar_path, search_text, track_id, cohort_id, district_id, sector_id")
-      .neq("id", me)
-      .neq("status", "deleted")
-      .in("status", ["active", "inactive"])
-      .limit(500);
     if (candidateError) return json({ error: candidateError.message }, 400);
 
     const interestTerms = Array.from(new Set([...interests.flatMap(tokens), ...tokens(description)]));
     const scored = (candidates ?? [])
       .map((candidate: Candidate) => {
         const haystack = (candidate.search_text ?? "").toLowerCase();
-        const matchedInterests = interestTerms.filter((term) => haystack.includes(term));
+        const matchedInterests = interestTerms.filter((term) => hasTerm(haystack, term));
         const shared: string[] = [];
         let score = matchedInterests.length * 30;
 
@@ -116,12 +135,34 @@ Deno.serve(async (req) => {
         return {
           candidate,
           score: Math.min(100, score),
-          reason: shared.join(" · "),
+          reason: shared.join(" · ").slice(0, 200),
         };
       })
       .filter((entry) => entry.score >= 20)
       .sort((a, b) => b.score - a.score)
       .slice(0, 20);
+
+    const scoredGroups = ((groupRows ?? []) as GroupCandidate[])
+      .map((group) => {
+        const groupInterests = Array.isArray(group.interests) ? group.interests : [];
+        const haystack = [group.name ?? "", group.description ?? "", ...groupInterests].join(" ").toLowerCase();
+        const matchedTerms = interestTerms.filter((term) => hasTerm(haystack, term));
+        const directTagHits = interests.filter((label) =>
+          groupInterests.some((tag) => tag.toLowerCase() === label.toLowerCase())
+        );
+        const score = Math.min(100, matchedTerms.length * 25 + directTagHits.length * 35);
+        const reasonParts: string[] = [];
+        if (directTagHits.length) reasonParts.push(`tags: ${directTagHits.slice(0, 3).join(", ")}`);
+        else if (matchedTerms.length) reasonParts.push(`topics: ${matchedTerms.slice(0, 3).join(", ")}`);
+        return {
+          group,
+          score,
+          reason: reasonParts.join(" · ").slice(0, 200),
+        };
+      })
+      .filter((entry) => entry.score >= 20)
+      .sort((a, b) => b.score - a.score)
+      .slice(0, 6);
 
     const summary = interestTerms.length
       ? `Matched on ${Array.from(new Set(interestTerms)).slice(0, 5).join(", ")}.`
@@ -135,22 +176,31 @@ Deno.serve(async (req) => {
         description: description || null,
         status: "completed",
         ai_summary: summary,
-        ai_notes: "deterministic",
+        ai_notes: "edge-v2",
       } as never)
       .select("id")
       .single();
     if (requestError || !request) return json({ error: requestError?.message ?? "Could not save the request" }, 400);
 
-    if (scored.length) {
-      const { error: itemsError } = await admin.from("matchmaking_items").insert(
-        scored.map((entry) => ({
-          request_id: request.id,
-          match_type: "user",
-          matched_user_id: entry.candidate.id,
-          score: entry.score,
-          reason: entry.reason || null,
-        })) as never
-      );
+    const itemsToInsert = [
+      ...scored.map((entry) => ({
+        request_id: request.id,
+        match_type: "user",
+        matched_user_id: entry.candidate.id,
+        score: entry.score,
+        reason: entry.reason || null,
+      })),
+      ...scoredGroups.map((entry) => ({
+        request_id: request.id,
+        match_type: "group",
+        matched_group_id: entry.group.id,
+        score: entry.score,
+        reason: entry.reason || null,
+      })),
+    ];
+
+    if (itemsToInsert.length) {
+      const { error: itemsError } = await admin.from("matchmaking_items").insert(itemsToInsert as never);
       if (itemsError) return json({ error: itemsError.message }, 400);
     }
 
@@ -163,6 +213,16 @@ Deno.serve(async (req) => {
           first_name: entry.candidate.first_name,
           last_name: entry.candidate.last_name,
           avatar_path: entry.candidate.avatar_path,
+        },
+        score: entry.score,
+        reason: entry.reason,
+      })),
+      groupMatches: scoredGroups.map((entry) => ({
+        group: {
+          id: entry.group.id,
+          name: entry.group.name,
+          description: entry.group.description,
+          interests: entry.group.interests ?? [],
         },
         score: entry.score,
         reason: entry.reason,

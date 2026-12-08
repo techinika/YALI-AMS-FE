@@ -50,7 +50,14 @@ export async function getProfileById(id: string) {
   };
 }
 
-export async function listProfiles(opts?: { page?: number; limit?: number; search?: string }) {
+export async function listProfiles(opts?: {
+  page?: number;
+  limit?: number;
+  search?: string;
+  cohortId?: number | string;
+  trackId?: string;
+  status?: string;
+}) {
   const supabase = getSupabaseBrowserClient();
   const page = Math.max(1, opts?.page ?? 1);
   const limit = Math.min(100, Math.max(1, opts?.limit ?? 20));
@@ -62,11 +69,23 @@ export async function listProfiles(opts?: { page?: number; limit?: number; searc
     .neq("status", "deleted")
     .order("created_at", { ascending: false })
     .range(from, to);
-  const search = opts?.search?.trim().replace(/[,()"\\]/g, " ");
-  if (search) {
-    q = q.or(
-      `first_name.ilike.%${search}%,last_name.ilike.%${search}%,email.ilike.%${search}%,search_text.ilike.%${search}%`
-    );
+  if (opts?.cohortId !== undefined && opts?.cohortId !== "") {
+    q = q.eq("cohort_id", Number(opts.cohortId));
+  }
+  if (opts?.trackId) {
+    q = q.eq("track_id", opts.trackId);
+  }
+  if (opts?.status === "active" || opts?.status === "inactive" || opts?.status === "invited") {
+    q = q.eq("status", opts.status);
+  }
+  const rawSearch = opts?.search?.trim().replace(/[,()"\\]/g, " ");
+  if (rawSearch) {
+    const terms = rawSearch.split(/\s+/).filter(Boolean).slice(0, 5);
+    for (const term of terms) {
+      q = q.or(
+        `first_name.ilike.%${term}%,last_name.ilike.%${term}%,email.ilike.%${term}%,search_text.ilike.%${term}%`
+      );
+    }
   }
   return q;
 }

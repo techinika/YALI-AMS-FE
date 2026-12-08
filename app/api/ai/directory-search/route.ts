@@ -1,0 +1,105 @@
+import { NextResponse } from "next/server";
+import { Type } from "@google/genai";
+import { createServer } from "@/lib/supabase/server";
+import { GeminiApiError, generateStructuredJson } from "@/lib/ai/gemini";
+
+type DirectorySearchBody = {
+  query?: string;
+  cohorts?: string[];
+  tracks?: string[];
+  isAdmin?: boolean;
+};
+
+type ParsedDirectoryFilters = {
+  search: string;
+  cohort: string;
+  track: string;
+  status: string;
+  explanation: string;
+};
+
+const VALID_STATUSES = new Set(["active", "inactive", "invited"]);
+
+export async function POST(req: Request) {
+  try {
+    const isSupabaseConfigured = Boolean(
+      process.env.NEXT_PUBLIC_SUPABASE_URL && process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY
+    );
+    if (isSupabaseConfigured) {
+      const supabase = await createServer();
+      const {
+        data: { user },
+        error,
+      } = await supabase.auth.getUser();
+      if (error || !user) {
+        return NextResponse.json({ error: "Unauthorized. Please sign in again." }, { status: 401 });
+      }
+    }
+
+    const body = (await req.json().catch(() => ({}))) as DirectorySearchBody;
+    const query = typeof body.query === "string" ? body.query.trim().slice(0, 300) : "";
+    if (query.length < 2) {
+      return NextResponse.json({ error: "Enter a search query of at least 2 characters." }, { status: 400 });
+    }
+
+    const cohorts = Array.isArray(body.cohorts) ? body.cohorts.map(String).filter(Boolean) : [];
+    const tracks = Array.isArray(body.tracks) ? body.tracks.map(String).filter(Boolean) : [];
+    const isAdmin = Boolean(body.isAdmin);
+
+    const parsed = await generateStructuredJson<ParsedDirectoryFilters>({
+      systemInstruction:
+        "You translate natural-language searches for the YALI Alumni Directory into structured filter values. Map cohort references ONLY to an exact item from the provided valid cohorts list (or empty string). Map track references ONLY to an exact item from the provided valid tracks list (or empty string). Put remaining domain keywords, sector terms, organization types, names, or locations (like district/city/country) into `search` as 1-4 clean keywords that match profile search text. Do NOT copy words already captured in cohort/track/status into `search`.",
+      prompt: [
+        `User query: "${query}"`,
+        `Valid cohorts: ${cohorts.length ? cohorts.join(", ") : "None"}`,
+        `Valid tracks: ${tracks.length ? tracks.join(", ") : "None"}`,
+        `Allow status filter: ${isAdmin ? "yes (active, inactive, invited)" : "no (always return empty string)"}`,
+      ].join("\n"),
+      responseSchema: {
+        type: Type.OBJECT,
+        properties: {
+          search: {
+            type: Type.STRING,
+            description: "Concise keywords for name, bio, sector, organization, or location.",
+          },
+          cohort: {
+            type: Type.STRING,
+            description: "Exact matching cohort name from valid cohorts, or empty string.",
+          },
+          track: {
+            type: Type.STRING,
+            description: "Exact matching track name from valid tracks, or empty string.",
+          },
+          status: {
+            type: Type.STRING,
+            description: "Member status (active, inactive, invited) if requested and allowed, else empty string.",
+          },
+          explanation: {
+            type: Type.STRING,
+            description: "Short plain-text summary (under 120 chars) of applied filters.",
+          },
+        },
+        required: ["search", "cohort", "track", "status", "explanation"],
+      },
+    });
+
+    const cohortMatch = cohorts.find((c) => c.toLowerCase() === (parsed.cohort ?? "").trim().toLowerCase()) ?? "";
+    const trackMatch = tracks.find((t) => t.toLowerCase() === (parsed.track ?? "").trim().toLowerCase()) ?? "";
+    const statusRaw = (parsed.status ?? "").trim().toLowerCase();
+    const statusMatch = isAdmin && VALID_STATUSES.has(statusRaw) ? statusRaw : "";
+
+    return NextResponse.json({
+      search: (parsed.search ?? "").trim().slice(0, 120),
+      cohort: cohortMatch,
+      track: trackMatch,
+      status: statusMatch,
+      explanation: (parsed.explanation ?? "").trim().slice(0, 140) || "Applied AI filters to the directory.",
+    });
+  } catch (err) {
+    if (err instanceof GeminiApiError) {
+      return NextResponse.json({ error: err.message }, { status: err.status });
+    }
+    const message = err instanceof Error ? err.message : "Could not understand search query.";
+    return NextResponse.json({ error: message }, { status: 500 });
+  }
+}

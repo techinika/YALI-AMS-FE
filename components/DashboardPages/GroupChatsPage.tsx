@@ -16,7 +16,7 @@ import {
   UserPlus,
   Users,
 } from "lucide-react";
-import { useRouter } from "next/navigation";
+import { useRouter, useSearchParams } from "next/navigation";
 import { PageHeader } from "../parts/PageHeader";
 import CreateGroupChat from "../parts/models/CreateGroupChat";
 import Modal from "../parts/models/Modal";
@@ -54,10 +54,13 @@ function memberName(profile?: GroupMember["profile"] | ChatMessage["sender"]) {
 
 export const GroupChatsPage = () => {
   const router = useRouter();
+  const searchParams = useSearchParams();
+  const requestedGroupId = searchParams.get("gid");
   const qc = useQueryClient();
   const { user } = useCurrentUser();
 
   const [activeId, setActiveId] = useState<string | null>(null);
+  const handledGroupParam = useRef<string | null>(null);
   const [draft, setDraft] = useState("");
   const [search, setSearch] = useState("");
   const [showCreate, setShowCreate] = useState(false);
@@ -81,6 +84,18 @@ export const GroupChatsPage = () => {
   );
 
   const activeGroup = conversations.find((c) => c.id === activeId) ?? null;
+
+  useEffect(() => {
+    if (!requestedGroupId || handledGroupParam.current === requestedGroupId) return;
+    const target = conversations.find((c) => c.type === "group" && c.id === requestedGroupId);
+    if (!target) return;
+    handledGroupParam.current = requestedGroupId;
+    if (target.my_status === "approved") {
+      setActiveId(target.id);
+    } else {
+      setPendingGroup(target);
+    }
+  }, [requestedGroupId, conversations]);
 
   const { data: messages = [], isLoading: loadingMessages } = useQuery({
     queryKey: ["chat", "messages", activeId],
