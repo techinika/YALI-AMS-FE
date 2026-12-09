@@ -1,6 +1,6 @@
 "use client";
 
-import { getSupabaseBrowserClient } from "@/lib/data/client";
+import { signOut } from "@/lib/data/auth";
 import { useCurrentUser } from "@/lib/data/use-current-user";
 import { useQueryClient } from "@tanstack/react-query";
 import { useRouter } from "next/navigation";
@@ -39,8 +39,7 @@ export default function SidebarFooterAccount({ mini }: { mini: boolean }) {
   const qc = useQueryClient();
 
   const handleLogout = async () => {
-    const supabase = getSupabaseBrowserClient();
-    await supabase.auth.signOut();
+    await signOut();
     qc.clear();
     router.push("/");
     router.refresh();

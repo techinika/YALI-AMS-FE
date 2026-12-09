@@ -18,9 +18,11 @@ import {
 } from "lucide-react";
 import { useRouter, useSearchParams } from "next/navigation";
 import { PageHeader } from "../parts/PageHeader";
+import { AutoSaveStatus } from "../parts/AutoSaveStatus";
 import CreateGroupChat from "../parts/models/CreateGroupChat";
 import Modal from "../parts/models/Modal";
 import { useCurrentUser } from "@/lib/data/use-current-user";
+import { readStoredDraft, useFormAutoSave } from "@/lib/hooks/use-form-autosave";
 import { listProfiles } from "@/lib/data/profiles";
 import {
   inviteGroupMember,
@@ -97,10 +99,20 @@ export const GroupChatsPage = () => {
     }
   }, [requestedGroupId, conversations]);
 
+  const CHAT_PAGE_SIZE = 50;
+  const pendingOptimisticRef = useRef<Array<{ id: string; content: string }>>([]);
+  const [hasOlderMap, setHasOlderMap] = useState<Record<string, boolean>>({});
+  const [loadingOlder, setLoadingOlder] = useState(false);
+
   const { data: messages = [], isLoading: loadingMessages } = useQuery({
     queryKey: ["chat", "messages", activeId],
     enabled: Boolean(activeId),
-    queryFn: () => listConversationMessages(activeId!),
+    queryFn: async () => {
+      const id = activeId!;
+      const rows = await listConversationMessages(id, { limit: CHAT_PAGE_SIZE });
+      setHasOlderMap((prev) => ({ ...prev, [id]: rows.length >= CHAT_PAGE_SIZE }));
+      return rows;
+    },
   });
 
   const { data: groupMembers = [] } = useQuery({
@@ -120,16 +132,55 @@ export const GroupChatsPage = () => {
 
   const send = useMutation({
     mutationFn: (content: string) => sendMessage(activeId!, content),
-    onSuccess: (message) => {
-      qc.setQueryData<ChatMessage[]>(["chat", "messages", activeId], (prev) => {
-        const list = prev ?? [];
+    onMutate: async (content) => {
+      const convId = activeId!;
+      const key = ["chat", "messages", convId];
+      await qc.cancelQueries({ queryKey: key });
+      const previous = qc.getQueryData<ChatMessage[]>(key);
+      const optimisticId = `optimistic-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
+      pendingOptimisticRef.current.push({ id: optimisticId, content });
+      const optimistic: ChatMessage = {
+        id: optimisticId,
+        conversation_id: convId,
+        sender_id: user?.id ?? "",
+        content,
+        created_at: new Date().toISOString(),
+        sender: user
+          ? {
+              id: user.id,
+              first_name: (user.user_metadata?.first_name as string) ?? null,
+              last_name: (user.user_metadata?.last_name as string) ?? null,
+              avatar_path: null,
+            }
+          : null,
+      };
+      qc.setQueryData<ChatMessage[]>(key, [...(previous ?? []), optimistic]);
+      return { previous, optimisticId, convId };
+    },
+    onSuccess: (message, _content, context) => {
+      if (context?.optimisticId) {
+        pendingOptimisticRef.current = pendingOptimisticRef.current.filter(
+          (entry) => entry.id !== context.optimisticId
+        );
+      }
+      const targetId = context?.convId ?? activeId;
+      qc.setQueryData<ChatMessage[]>(["chat", "messages", targetId], (prev) => {
+        const list = (prev ?? []).filter((m) => m.id !== context?.optimisticId);
         return list.some((m) => m.id === message.id) ? list : [...list, message];
       });
-      setDraft("");
     },
-    onError: () => toastError("Failed to send message."),
+    onError: (_error, _content, context) => {
+      if (context?.optimisticId) {
+        pendingOptimisticRef.current = pendingOptimisticRef.current.filter(
+          (entry) => entry.id !== context.optimisticId
+        );
+      }
+      if (context?.previous) {
+        qc.setQueryData(["chat", "messages", context.convId], context.previous);
+      }
+      toastError("Failed to send message.");
+    },
     onSettled: () => {
-      qc.invalidateQueries({ queryKey: ["chat", "messages"] });
       qc.invalidateQueries({ queryKey: ["chat", "conversations"] });
     },
   });
@@ -140,15 +191,43 @@ export const GroupChatsPage = () => {
       qc.setQueryData<ChatMessage[]>(["chat", "messages", activeId], (prev) => {
         const list = prev ?? [];
         if (list.some((m) => m.id === incoming.id)) return list;
+        if (incoming.sender_id === user?.id) {
+          const matchIdx = pendingOptimisticRef.current.findIndex(
+            (entry) => entry.content === incoming.content
+          );
+          if (matchIdx !== -1) {
+            const [matched] = pendingOptimisticRef.current.splice(matchIdx, 1);
+            return list.map((m) => (m.id === matched.id ? incoming : m));
+          }
+        }
         return [...list, incoming];
       });
-      if (!incoming.sender) {
-        qc.invalidateQueries({ queryKey: ["chat", "messages", activeId] });
-      }
       qc.invalidateQueries({ queryKey: ["chat", "conversations"] });
     });
     return unsubscribe;
-  }, [activeId, qc]);
+  }, [activeId, qc, user?.id]);
+
+  const loadOlderMessages = async () => {
+    const oldest = messages[0]?.created_at;
+    if (!activeId || !oldest || loadingOlder) return;
+    setLoadingOlder(true);
+    try {
+      const older = await listConversationMessages(activeId, { limit: CHAT_PAGE_SIZE, before: oldest });
+      setHasOlderMap((prev) => ({ ...prev, [activeId]: older.length >= CHAT_PAGE_SIZE }));
+      if (older.length > 0) {
+        qc.setQueryData<ChatMessage[]>(["chat", "messages", activeId], (prev) => {
+          const existing = prev ?? [];
+          const existingIds = new Set(existing.map((m) => m.id));
+          const uniqueOlder = older.filter((m) => !existingIds.has(m.id));
+          return [...uniqueOlder, ...existing];
+        });
+      }
+    } catch {
+      toastError("Could not load older messages.");
+    } finally {
+      setLoadingOlder(false);
+    }
+  };
 
   useEffect(() => {
     const last = messages.at(-1);
@@ -202,6 +281,32 @@ export const GroupChatsPage = () => {
   const memberIds = new Set(groupMembers.map((m) => m.user_id));
   const canChat = activeGroup?.my_status === "approved";
 
+  const [hydratedGroupKey, setHydratedGroupKey] = useState<string | null>(null);
+  const draftKey = activeId && canChat ? `yali.draft.group-chat.${activeId}` : null;
+  const draftValue = useMemo(() => ({ text: draft }), [draft]);
+  const emptyDraftValue = useMemo(() => ({ text: "" }), []);
+
+  const { lastSavedAt, hasDraft, restoredFromDraft, markRestored, clearDraft } = useFormAutoSave({
+    storageKey: draftKey,
+    values: draftValue,
+    baseline: emptyDraftValue,
+    debounceMs: 800,
+    enabled: Boolean(draftKey) && hydratedGroupKey === draftKey,
+    hasContent: (v) => v.text.trim().length > 0,
+  });
+
+  useEffect(() => {
+    if (!draftKey) {
+      setHydratedGroupKey(null);
+      return;
+    }
+    const stored = readStoredDraft<{ text?: string }>(draftKey);
+    const nextText = typeof stored?.data?.text === "string" ? stored.data.text : "";
+    setDraft(nextText);
+    markRestored(nextText.trim().length > 0);
+    setHydratedGroupKey(draftKey);
+  }, [draftKey, markRestored]);
+
   const openGroup = (group: ConversationSummary) => {
     if (group.my_status === "approved") {
       setActiveId(group.id);
@@ -214,11 +319,13 @@ export const GroupChatsPage = () => {
     e.preventDefault();
     const body = draft.trim();
     if (!body || !activeId) return;
+    clearDraft();
+    setDraft("");
     send.mutate(body);
   };
 
   return (
-    <div className="flex flex-col gap-4">
+    <div className="space-y-6">
       <PageHeader
         title="Group chats"
         description="Join communities and collaborate with like-minded members."
@@ -229,7 +336,7 @@ export const GroupChatsPage = () => {
         disabled={false}
       />
 
-      <div className="flex h-[calc(100dvh-13.5rem)] min-h-[460px] md:h-[75vh] flex-col overflow-hidden rounded-xl border border-border bg-card md:flex-row">
+      <div className="flex h-[calc(100dvh-13.5rem)] min-h-[480px] md:h-[72vh] flex-col overflow-hidden rounded-xl border border-border bg-card md:flex-row">
         <aside
           aria-label="Groups"
           className={`w-full shrink-0 flex-col border-b border-border md:flex md:w-80 md:border-b-0 md:border-r ${
@@ -346,6 +453,19 @@ export const GroupChatsPage = () => {
               </header>
 
               <div className="flex-1 space-y-4 overflow-y-auto bg-muted/25 p-3.5 sm:p-5">
+                {!loadingMessages && activeId && hasOlderMap[activeId] && (
+                  <div className="flex justify-center">
+                    <button
+                      type="button"
+                      onClick={loadOlderMessages}
+                      disabled={loadingOlder}
+                      className="inline-flex min-h-[36px] items-center gap-2 rounded-lg border border-border bg-card px-3 py-1.5 text-xs font-medium text-foreground hover:bg-accent disabled:opacity-60"
+                    >
+                      {loadingOlder ? <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden="true" /> : null}
+                      {loadingOlder ? "Loading older..." : "Load older messages"}
+                    </button>
+                  </div>
+                )}
                 {loadingMessages && (
                   <p className="flex items-center justify-center gap-2 py-10 text-sm text-muted-foreground">
                     <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" /> Loading messages...
@@ -386,6 +506,18 @@ export const GroupChatsPage = () => {
                   })}
                 <div ref={endRef} />
               </div>
+
+              <AutoSaveStatus
+                lastSavedAt={lastSavedAt}
+                hasDraft={hasDraft}
+                restoredFromDraft={restoredFromDraft}
+                compact
+                className="border-t border-border/70 bg-card px-3.5 pt-2 sm:px-4"
+                onDiscard={() => {
+                  clearDraft();
+                  setDraft("");
+                }}
+              />
 
               <form onSubmit={handleSubmit} className="flex shrink-0 items-center gap-2.5 border-t border-border bg-card p-3 sm:p-4">
                 <label htmlFor="group-draft" className="sr-only">Message</label>

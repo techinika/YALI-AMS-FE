@@ -3,6 +3,7 @@
 import { importMembers, type NewMemberInput } from "@/lib/data/members-admin";
 import { toastError, toastSuccess } from "@/lib/toast";
 import React, { useState, ChangeEvent, useMemo, useEffect } from "react";
+import { useQueryClient } from "@tanstack/react-query";
 import { AlertCircle, CloudUpload, Loader2, Upload, X } from "lucide-react";
 
 interface ImportUsersModalProps {
@@ -76,11 +77,22 @@ const HEADER_ALIASES: Record<string, string[]> = {
   avatarUrl: ["Profile Picture Link", "avatarUrl"],
 };
 
+function normalizeHeaderKey(header: string): string {
+  return header.trim().toLowerCase().replace(/\s+/g, " ");
+}
+
 function mapImportRow(row: Record<string, string>): NewMemberInput {
+  const normalizedEntries = new Map<string, string>();
+  for (const [key, val] of Object.entries(row)) {
+    if (typeof val === "string" && val.trim() !== "") {
+      normalizedEntries.set(normalizeHeaderKey(key), val.trim());
+    }
+  }
+
   const pick = (aliases: string[]) => {
     for (const alias of aliases) {
-      const value = row[alias];
-      if (typeof value === "string" && value.trim() !== "") return value.trim();
+      const value = normalizedEntries.get(normalizeHeaderKey(alias));
+      if (value) return value;
     }
     return undefined;
   };
@@ -94,6 +106,7 @@ function mapImportRow(row: Record<string, string>): NewMemberInput {
 }
 
 const ImportUsersModal: React.FC<ImportUsersModalProps> = ({ closeModal }) => {
+  const qc = useQueryClient();
   const [file, setFile] = useState<File | null>(null);
   const [previewData, setPreviewData] = useState<Record<string, string>[]>([]);
   const [isUploading, setIsUploading] = useState(false);
@@ -276,6 +289,9 @@ const ImportUsersModal: React.FC<ImportUsersModalProps> = ({ closeModal }) => {
       }
       const rows = previewData.map(mapImportRow);
       const result = await importMembers(rows, { sendEmails });
+      if (result.created > 0) {
+        await qc.invalidateQueries({ queryKey: ["profiles"] });
+      }
       const summary = [
         `${result.created} imported`,
         result.emailsSent > 0 ? `${result.emailsSent} invitation emails sent` : null,
@@ -296,10 +312,11 @@ const ImportUsersModal: React.FC<ImportUsersModalProps> = ({ closeModal }) => {
       setPreviewData([]);
       closeModal();
     } catch (error) {
-      toastError(error instanceof Error ? error.message : "Import failed. Please try again.");
+      const msg = error instanceof Error ? error.message : "Import failed. Please try again.";
+      setUploadError(msg);
+      toastError(msg);
     } finally {
       setIsUploading(false);
-      setUploadError(null);
     }
   };
 

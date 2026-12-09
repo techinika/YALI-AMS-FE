@@ -54,6 +54,7 @@ export async function listProfiles(opts?: {
   page?: number;
   limit?: number;
   search?: string;
+  countryId?: string;
   cohortId?: number | string;
   trackId?: string;
   status?: string;
@@ -69,6 +70,9 @@ export async function listProfiles(opts?: {
     .neq("status", "deleted")
     .order("created_at", { ascending: false })
     .range(from, to);
+  if (opts?.countryId) {
+    q = q.eq("country_id", opts.countryId);
+  }
   if (opts?.cohortId !== undefined && opts?.cohortId !== "") {
     q = q.eq("cohort_id", Number(opts.cohortId));
   }

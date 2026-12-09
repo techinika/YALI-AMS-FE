@@ -314,6 +314,9 @@ Deno.serve(async (req) => {
       if (isAdmin && "status" in fields && ["invited", "active", "inactive", "deleted"].includes(String(fields.status))) {
         patch.status = fields.status;
       }
+      if ("avatar_path" in fields && fields.avatar_path === null) {
+        patch.avatar_path = null;
+      }
       const avatar = decodeAvatar(body.avatar);
       if (avatar) {
         const path = `${userId}/avatar-${Date.now()}.${avatar.ext}`;

@@ -1,4 +1,5 @@
 import { getSupabaseBrowserClient } from "./client";
+import { clearAllFormDrafts } from "@/lib/hooks/use-form-autosave";
 
 export async function signInWithPassword(email: string, password: string) {
   const supabase = getSupabaseBrowserClient();
@@ -6,6 +7,7 @@ export async function signInWithPassword(email: string, password: string) {
 }
 
 export async function signOut() {
+  clearAllFormDrafts();
   const supabase = getSupabaseBrowserClient();
   return supabase.auth.signOut();
 }

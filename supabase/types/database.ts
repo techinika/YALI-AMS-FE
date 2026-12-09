@@ -1126,6 +1126,30 @@ export type Database = {
         Args: { p_approve: boolean; p_conversation: string; p_user: string };
         Returns: undefined;
       };
+      match_profiles_by_embedding: {
+        Args: {
+          query_embedding: string;
+          exclude_user_id?: string | null;
+          match_count?: number;
+        };
+        Returns: {
+          id: string;
+          first_name: string;
+          last_name: string;
+          avatar_path: string | null;
+          bio: string | null;
+          search_text: string | null;
+          track_id: string | null;
+          cohort_id: number | null;
+          district_id: string | null;
+          sector_id: string | null;
+          similarity: number;
+        }[];
+      };
+      upsert_my_profile_embedding: {
+        Args: { p_embedding: string };
+        Returns: undefined;
+      };
     };
     Enums: {
       app_role: "admin" | "user";

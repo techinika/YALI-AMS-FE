@@ -1,6 +1,6 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
@@ -8,6 +8,7 @@ import dayjs from "dayjs";
 import relativeTime from "dayjs/plugin/relativeTime";
 import { ExternalLink, MessageSquare, Search, Sparkles, UserPlus, Users, X } from "lucide-react";
 import { PageHeader } from "../parts/PageHeader";
+import { AutoSaveStatus } from "../parts/AutoSaveStatus";
 import { AVAILABLE_INTERESTS } from "@/helpers/data";
 import { getOrCreateDirectConversation } from "@/lib/data/chat";
 import {
@@ -17,6 +18,7 @@ import {
   type MatchResult,
 } from "@/lib/data/matchmaking";
 import { toastError } from "@/lib/toast";
+import { readStoredDraft, useFormAutoSave } from "@/lib/hooks/use-form-autosave";
 
 dayjs.extend(relativeTime);
 
@@ -28,12 +30,58 @@ function groupName(group: MatchGroup) {
   return group.name?.trim() || "Community Group";
 }
 
+const MATCH_DRAFT_KEY = "yali.draft.interest-matching";
+
+type MatchDraft = {
+  selected: string[];
+  description: string;
+};
+
+const emptyMatchDraft: MatchDraft = {
+  selected: [],
+  description: "",
+};
+
+const hasMatchDraftContent = (val: MatchDraft) =>
+  val.selected.length > 0 || val.description.trim().length > 0;
+
 export const InterestMatching = () => {
   const router = useRouter();
   const qc = useQueryClient();
   const [selected, setSelected] = useState<string[]>([]);
   const [interestFilter, setInterestFilter] = useState("");
   const [description, setDescription] = useState("");
+  const [hydrated, setHydrated] = useState(false);
+
+  const draftValues = useMemo<MatchDraft>(() => ({ selected, description }), [selected, description]);
+
+  const {
+    lastSavedAt,
+    hasDraft,
+    restoredFromDraft,
+    markRestored,
+    clearDraft,
+  } = useFormAutoSave<MatchDraft>({
+    storageKey: MATCH_DRAFT_KEY,
+    values: draftValues,
+    baseline: emptyMatchDraft,
+    enabled: hydrated,
+    hasContent: hasMatchDraftContent,
+  });
+
+  useEffect(() => {
+    const stored = readStoredDraft<Partial<MatchDraft>>(MATCH_DRAFT_KEY);
+    if (stored?.data) {
+      const nextSelected = Array.isArray(stored.data.selected) ? stored.data.selected : [];
+      const nextDescription = typeof stored.data.description === "string" ? stored.data.description : "";
+      if (nextSelected.length > 0 || nextDescription.trim().length > 0) {
+        setSelected(nextSelected);
+        setDescription(nextDescription);
+        markRestored(true);
+      }
+    }
+    setHydrated(true);
+  }, [markRestored]);
 
   const { data: history = [] } = useQuery({
     queryKey: ["matchmaking", "history"],
@@ -77,7 +125,7 @@ export const InterestMatching = () => {
     setSelected((prev) => (prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id]));
 
   return (
-    <div className="flex flex-col gap-6">
+    <div className="space-y-6">
       <PageHeader
         title="Interest matching"
         description="Find members and groups that share your interests."
@@ -165,6 +213,19 @@ export const InterestMatching = () => {
             className="w-full resize-none rounded-lg border border-input bg-background p-3 text-base md:text-sm text-foreground focus:border-primary focus:outline-none focus:ring-2 focus:ring-ring/30"
           />
         </div>
+
+        <AutoSaveStatus
+          lastSavedAt={lastSavedAt}
+          hasDraft={hasDraft}
+          restoredFromDraft={restoredFromDraft}
+          compact
+          className="mt-3"
+          onDiscard={() => {
+            clearDraft();
+            setSelected([]);
+            setDescription("");
+          }}
+        />
 
         <div className="mt-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
           <div className="flex flex-wrap items-center gap-3">

@@ -1,18 +1,22 @@
 "use client";
 
-import React, { useMemo, useState } from "react";
+import React, { useEffect, useMemo, useState } from "react";
 import { TailwindInput } from "../ui/TailInput";
 import { MultiSelectSearch } from "../ui/multi-select-search";
 import { TailwindSelect } from "../ui/tail-select";
 import { Combobox } from "../ui/combobox";
 import { PageHeader } from "../parts/PageHeader";
-import { Building2, ChevronDown, ChevronUp, Edit, Globe, MapPin, PlusCircle, Save, Search, X } from "lucide-react";
+import { AutoSaveStatus } from "../parts/AutoSaveStatus";
+import { Building2, ChevronDown, ChevronUp, Edit, Globe, Link2, MapPin, PlusCircle, Save, Search, X } from "lucide-react";
 import { toastError, toastSuccess } from "@/lib/toast";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useCurrentUser } from "@/lib/data/use-current-user";
+import { readStoredDraft, useFormAutoSave } from "@/lib/hooks/use-form-autosave";
+import OrganizationLinkModal from "../parts/models/OrganizationLinkModal";
 import {
   associateUserToOrganization,
   createOrganization,
+  listOrganizations,
   listUserOrganizations,
   setOrganizationWorkingSectors,
   setUserOrganizationWorkingSectors,
@@ -44,7 +48,7 @@ const OrganizationCard = React.memo(
 
     return (
       <article
-        className={`bg-card p-5 rounded-xl border transition-colors ${
+        className={`bg-card p-5 sm:p-6 rounded-xl border transition-colors ${
           isSelected ? "border-primary ring-2 ring-primary/20" : "border-border hover:border-primary/40"
         }`}
       >
@@ -80,8 +84,9 @@ const OrganizationCard = React.memo(
         <div className="flex items-center gap-1.5 text-xs text-muted-foreground mb-3">
           <MapPin size={14} className="shrink-0" aria-hidden="true" />
           <span className="truncate">
-            {org?.country?.id || org?.countryId || "Location not specified"}
-            {org?.district?.name ? `, ${org.district.name}` : org?.districtId ? `, ${org.districtId}` : ""}
+            {[org?.district?.name || org?.state?.name, org?.country?.name || org?.countryId]
+              .filter(Boolean)
+              .join(", ") || "Location not specified"}
           </span>
         </div>
 
@@ -108,6 +113,23 @@ const initData = {
   workingSectors: [] as string[],
 };
 
+type OrgFormData = typeof initData;
+
+function formValuesFromOrg(org: any): OrgFormData {
+  if (!org) return initData;
+  return {
+    name: org?.name ?? "",
+    website: org?.website ?? "",
+    countryId: org?.country?.id ?? org?.countryId ?? "",
+    districtId: org?.district?.id ?? org?.districtId ?? "",
+    sectorId: org?.sector?.id ?? org?.sectorId ?? "",
+    stateId: org?.state?.id ?? org?.stateId ?? "",
+    relation: org?.relation ?? "founded",
+    position: org?.position ?? "",
+    workingSectors: (org?.workingSectors ?? []).map((ws: any) => ws.id),
+  };
+}
+
 function OrganizationsPage() {
   const { user } = useCurrentUser();
   const queryClient = useQueryClient();
@@ -115,9 +137,11 @@ function OrganizationsPage() {
   const [searchTerm, setSearchTerm] = useState("");
   const [editMode, setEditMode] = useState(false);
   const [mobileFormOpen, setMobileFormOpen] = useState(false);
+  const [linkModalOpen, setLinkModalOpen] = useState(false);
   const [selectedOrgId, setSelectedOrgId] = useState<string | null>(null);
 
   const userId = user?.id || "";
+  const [hydratedUserId, setHydratedUserId] = useState<string | null>(null);
   const { data: workingSectorsData } = useQuery({
     queryKey: ["ref", "working_sectors"],
     queryFn: async () => {
@@ -169,6 +193,14 @@ function OrganizationsPage() {
       return data ?? [];
     },
   });
+  const { data: allOrganizations = [] } = useQuery({
+    queryKey: ["organizations"],
+    queryFn: async () => {
+      const { data, error } = await listOrganizations();
+      if (error) throw error;
+      return data ?? [];
+    },
+  });
 
   const organizations = useMemo(() => orgData || [], [orgData]);
   const filteredOrgs = useMemo(() => {
@@ -193,6 +225,46 @@ function OrganizationsPage() {
     () => workingSectors.filter((ws: any) => ws && ws.name).map((ws: any) => ({ id: ws.id, name: ws.name })),
     [workingSectors]
   );
+
+  const selectedOrg = useMemo(
+    () => organizations.find((o: any) => o?.id === selectedOrgId) ?? null,
+    [organizations, selectedOrgId]
+  );
+  const draftBaseline = useMemo(
+    () => (editMode && selectedOrg ? formValuesFromOrg(selectedOrg) : initData),
+    [editMode, selectedOrg]
+  );
+  const draftStorageKey = userId
+    ? `yali.draft.organization.${userId}.${editMode && selectedOrgId ? selectedOrgId : "new"}`
+    : null;
+
+  const {
+    lastSavedAt,
+    hasDraft,
+    restoredFromDraft,
+    markRestored,
+    clearDraft,
+  } = useFormAutoSave<OrgFormData>({
+    storageKey: draftStorageKey,
+    values: formData,
+    baseline: draftBaseline,
+    enabled: Boolean(userId) && hydratedUserId === userId,
+  });
+
+  useEffect(() => {
+    if (!userId || hydratedUserId === userId) return;
+    const newDraftKey = `yali.draft.organization.${userId}.new`;
+    const stored = readStoredDraft<Partial<OrgFormData>>(newDraftKey);
+    if (stored?.data) {
+      const merged = { ...initData, ...stored.data };
+      if (JSON.stringify(merged) !== JSON.stringify(initData)) {
+        setFormData(merged);
+        markRestored(true);
+        setMobileFormOpen(true);
+      }
+    }
+    setHydratedUserId(userId);
+  }, [userId, hydratedUserId, markRestored]);
 
   const saveMutation = useMutation({
     mutationFn: async (mode: "create" | "update") => {
@@ -239,6 +311,7 @@ function OrganizationsPage() {
       if (linkWsError) throw linkWsError;
     },
     onSuccess: async (_data, mode) => {
+      clearDraft();
       toastSuccess(mode === "create" ? "Organization created and added successfully!" : "Organization updated successfully!");
       setFormData(initData);
       setEditMode(false);
@@ -253,37 +326,58 @@ function OrganizationsPage() {
   });
 
   const populateFormFromOrg = (org: any) => {
-    setFormData({
-      name: org?.name ?? "",
-      website: org?.website ?? "",
-      countryId: org?.country?.id ?? org?.countryId ?? "",
-      districtId: org?.district?.id ?? org?.districtId ?? "",
-      sectorId: org?.sector?.id ?? org?.sectorId ?? "",
-      stateId: org?.state?.id ?? org?.stateId ?? "",
-      relation: org?.relation ?? "founded",
-      position: org?.position ?? "",
-      workingSectors: (org?.workingSectors ?? []).map((ws: any) => ws.id),
-    });
+    const base = formValuesFromOrg(org);
+    const editKey = userId && org?.id ? `yali.draft.organization.${userId}.${org.id}` : null;
+    const stored = readStoredDraft<Partial<OrgFormData>>(editKey);
+    if (stored?.data) {
+      const merged = { ...base, ...stored.data };
+      if (JSON.stringify(merged) !== JSON.stringify(base)) {
+        setFormData(merged);
+        markRestored(true);
+        return;
+      }
+    }
+    setFormData(base);
+    markRestored(false);
   };
 
   const resetEdit = () => {
     setEditMode(false);
     setSelectedOrgId(null);
+    const newDraftKey = userId ? `yali.draft.organization.${userId}.new` : null;
+    const stored = readStoredDraft<Partial<OrgFormData>>(newDraftKey);
+    if (stored?.data) {
+      const merged = { ...initData, ...stored.data };
+      if (JSON.stringify(merged) !== JSON.stringify(initData)) {
+        setFormData(merged);
+        markRestored(true);
+        return;
+      }
+    }
     setFormData(initData);
+    markRestored(false);
   };
 
   const saving = saveMutation.isPending;
 
   return (
-    <div className="space-y-5">
+    <div className="space-y-6">
+      {linkModalOpen && userId && (
+        <OrganizationLinkModal
+          closeModal={() => setLinkModalOpen(false)}
+          organizations={allOrganizations}
+          userId={userId}
+        />
+      )}
+
       <PageHeader
         title="Organizations"
         description="Manage your founded initiatives and employment organizations."
-        actionTitle={editMode ? "Cancel Update" : ""}
-        Icon={X}
-        onAction={resetEdit}
+        actionTitle={editMode ? "Cancel Update" : "Link Existing"}
+        Icon={editMode ? X : Link2}
+        onAction={editMode ? resetEdit : () => setLinkModalOpen(true)}
         loading={saving}
-        disabled={!editMode}
+        disabled={false}
       />
 
       <div className="grid grid-cols-1 xl:grid-cols-12 gap-6 items-start">
@@ -321,6 +415,17 @@ function OrganizationsPage() {
             </div>
 
             <div className={`${mobileFormOpen || editMode ? "block" : "hidden"} xl:block p-5 space-y-4`}>
+              <AutoSaveStatus
+                lastSavedAt={lastSavedAt}
+                hasDraft={hasDraft}
+                restoredFromDraft={restoredFromDraft}
+                compact
+                className="border-b border-border pb-2.5"
+                onDiscard={() => {
+                  clearDraft();
+                  setFormData(draftBaseline);
+                }}
+              />
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                 <TailwindInput
                   label="Name"

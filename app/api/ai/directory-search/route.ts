@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { Type } from "@google/genai";
 import { createServer } from "@/lib/supabase/server";
 import { GeminiApiError, generateStructuredJson } from "@/lib/ai/gemini";
+import { checkAiRateLimit, getRateLimitClientKey } from "@/lib/ai/rate-limit";
 
 type DirectorySearchBody = {
   query?: string;
@@ -25,6 +26,7 @@ export async function POST(req: Request) {
     const isSupabaseConfigured = Boolean(
       process.env.NEXT_PUBLIC_SUPABASE_URL && process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY
     );
+    let userId: string | null = null;
     if (isSupabaseConfigured) {
       const supabase = await createServer();
       const {
@@ -34,6 +36,18 @@ export async function POST(req: Request) {
       if (error || !user) {
         return NextResponse.json({ error: "Unauthorized. Please sign in again." }, { status: 401 });
       }
+      userId = user.id;
+    }
+
+    const rate = checkAiRateLimit("directory-search", getRateLimitClientKey(req, userId), {
+      limit: 20,
+      windowMs: 60_000,
+    });
+    if (!rate.allowed) {
+      return NextResponse.json(
+        { error: "Too many AI search requests. Please wait a moment and try again." },
+        { status: 429, headers: { "Retry-After": String(rate.retryAfterSec) } }
+      );
     }
 
     const body = (await req.json().catch(() => ({}))) as DirectorySearchBody;

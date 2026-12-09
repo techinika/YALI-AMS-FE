@@ -1,15 +1,20 @@
 "use client";
 import { inviteMember } from "@/lib/data/members-admin";
 import { toastError, toastSuccess } from "@/lib/toast";
-import React, { useEffect, useState } from "react";
+import React, { useEffect, useMemo, useState } from "react";
 import { createPortal } from "react-dom";
 import { Loader2, Mail, Send, User, X } from "lucide-react";
+import { AutoSaveStatus } from "@/components/parts/AutoSaveStatus";
+import { readStoredDraft, useFormAutoSave } from "@/lib/hooks/use-form-autosave";
 
 interface InviteUserModalProps {
   isOpen: boolean;
   onClose: () => void;
   refetchUsers: () => void;
 }
+
+const INVITE_DRAFT_KEY = "yali.draft.invite-member";
+const emptyInviteDraft = { name: "", email: "" };
 
 const InviteUserModal: React.FC<InviteUserModalProps> = ({
   isOpen,
@@ -20,6 +25,34 @@ const InviteUserModal: React.FC<InviteUserModalProps> = ({
   const [email, setEmail] = useState("");
   const [error, setError] = useState("");
   const [isSubmitting, setIsSubmitting] = useState(false);
+  const [hydratedOpen, setHydratedOpen] = useState(false);
+
+  const draftValues = useMemo(() => ({ name, email }), [name, email]);
+  const { lastSavedAt, hasDraft, restoredFromDraft, markRestored, clearDraft } = useFormAutoSave({
+    storageKey: INVITE_DRAFT_KEY,
+    values: draftValues,
+    baseline: emptyInviteDraft,
+    enabled: isOpen && hydratedOpen,
+    hasContent: (v) => v.name.trim().length > 0 || v.email.trim().length > 0,
+  });
+
+  useEffect(() => {
+    if (!isOpen) {
+      setHydratedOpen(false);
+      return;
+    }
+    const stored = readStoredDraft<{ name?: string; email?: string }>(INVITE_DRAFT_KEY);
+    const nextName = typeof stored?.data?.name === "string" ? stored.data.name : "";
+    const nextEmail = typeof stored?.data?.email === "string" ? stored.data.email : "";
+    if (nextName.trim() || nextEmail.trim()) {
+      setName(nextName);
+      setEmail(nextEmail);
+      markRestored(true);
+    } else {
+      markRestored(false);
+    }
+    setHydratedOpen(true);
+  }, [isOpen, markRestored]);
 
   useEffect(() => {
     if (!isOpen) return;
@@ -64,6 +97,7 @@ const InviteUserModal: React.FC<InviteUserModalProps> = ({
           `Invitation created for ${name.trim()}. Email was not sent; copy the link from the Members page.`
         );
       }
+      clearDraft();
       setName("");
       setEmail("");
       refetchUsers();
@@ -105,6 +139,19 @@ const InviteUserModal: React.FC<InviteUserModalProps> = ({
         </div>
 
         <form onSubmit={handleSubmit} className="overflow-y-auto px-5 sm:px-6 py-5 space-y-4">
+          <AutoSaveStatus
+            lastSavedAt={lastSavedAt}
+            hasDraft={hasDraft}
+            restoredFromDraft={restoredFromDraft}
+            compact
+            className="border-b border-border pb-2.5"
+            onDiscard={() => {
+              clearDraft();
+              setName("");
+              setEmail("");
+              setError("");
+            }}
+          />
           <p className="text-sm text-muted-foreground">
             Enter the first name and email of the member you wish to invite to the system.
           </p>

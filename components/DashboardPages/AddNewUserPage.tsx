@@ -70,7 +70,18 @@ function NewProfile() {
 
   if (submissionStatus === "success") {
     return (
-      <div className="mx-auto mt-6 max-w-lg rounded-xl border border-emerald-200 bg-emerald-50 p-6 sm:p-8 text-center">
+      <div className="space-y-6">
+        <PageHeader
+          title="Add new member"
+          description="Create a member profile and invite them to set their password."
+          actionTitle="Import members"
+          Icon={Upload}
+          onAction={() => setIsImportModalOpen(true)}
+          loading={false}
+          disabled={false}
+        />
+
+        <div className="max-w-xl rounded-xl border border-emerald-200 bg-emerald-50 p-5 sm:p-6 text-center">
         <Check className="mx-auto mb-3 h-11 w-11 text-emerald-600" aria-hidden="true" />
         <p className="mb-2 text-xl font-bold text-emerald-800">Member profile saved</p>
         <p className="mb-4 text-sm text-emerald-800">
@@ -128,11 +139,13 @@ function NewProfile() {
           Add another member
         </button>
       </div>
+      {isImportModalOpen && <ImportUsersModal closeModal={() => setIsImportModalOpen(false)} />}
+      </div>
     );
   }
 
   return (
-    <div className="space-y-5">
+    <div className="space-y-6">
       <PageHeader
         title="Add new member"
         description="Create a member profile and invite them to set their password."

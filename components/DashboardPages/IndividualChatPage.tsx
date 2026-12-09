@@ -17,7 +17,9 @@ import {
   X,
 } from "lucide-react";
 import { PageHeader } from "../parts/PageHeader";
+import { AutoSaveStatus } from "../parts/AutoSaveStatus";
 import { useCurrentUser } from "@/lib/data/use-current-user";
+import { readStoredDraft, useFormAutoSave } from "@/lib/hooks/use-form-autosave";
 import {
   getOrCreateDirectConversation,
   listConversationMessages,
@@ -120,20 +122,59 @@ export default function IndividualChatPage() {
       ? community
       : conversations.find((c) => c.id === currentId) ?? null;
 
+  const CHAT_PAGE_SIZE = 50;
+  const pendingOptimisticRef = useRef<Array<{ id: string; content: string }>>([]);
+  const [hasOlderMap, setHasOlderMap] = useState<Record<string, boolean>>({});
+  const [loadingOlder, setLoadingOlder] = useState(false);
+
   const { data: messages = [], isLoading: loadingMessages } = useQuery({
     queryKey: ["chat", "messages", activeConversation?.id ?? currentId],
     enabled: Boolean(activeConversation?.id),
-    queryFn: () => listConversationMessages(activeConversation!.id),
+    queryFn: async () => {
+      const id = activeConversation!.id;
+      const rows = await listConversationMessages(id, { limit: CHAT_PAGE_SIZE });
+      setHasOlderMap((prev) => ({ ...prev, [id]: rows.length >= CHAT_PAGE_SIZE }));
+      return rows;
+    },
   });
+
+  const [hydratedConvKey, setHydratedConvKey] = useState<string | null>(null);
+  const draftKey = activeConversation?.id ? `yali.draft.chat.${activeConversation.id}` : null;
+  const draftValue = useMemo(() => ({ text: draft }), [draft]);
+  const emptyDraftValue = useMemo(() => ({ text: "" }), []);
+
+  const { lastSavedAt, hasDraft, restoredFromDraft, markRestored, clearDraft } = useFormAutoSave({
+    storageKey: draftKey,
+    values: draftValue,
+    baseline: emptyDraftValue,
+    debounceMs: 800,
+    enabled: Boolean(draftKey) && hydratedConvKey === draftKey,
+    hasContent: (v) => v.text.trim().length > 0,
+  });
+
+  useEffect(() => {
+    if (!draftKey) {
+      setHydratedConvKey(null);
+      return;
+    }
+    const stored = readStoredDraft<{ text?: string }>(draftKey);
+    const nextText = typeof stored?.data?.text === "string" ? stored.data.text : "";
+    setDraft(nextText);
+    markRestored(nextText.trim().length > 0);
+    setHydratedConvKey(draftKey);
+  }, [draftKey, markRestored]);
 
   const send = useMutation({
     mutationFn: (content: string) => sendMessage(activeConversation!.id, content),
     onMutate: async (content) => {
-      const key = ["chat", "messages", activeConversation?.id ?? currentId];
+      const convId = activeConversation?.id ?? currentId;
+      const key = ["chat", "messages", convId];
       await qc.cancelQueries({ queryKey: key });
       const previous = qc.getQueryData<ChatMessage[]>(key);
+      const optimisticId = `optimistic-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
+      pendingOptimisticRef.current.push({ id: optimisticId, content });
       const optimistic: ChatMessage = {
-        id: `optimistic-${Date.now()}`,
+        id: optimisticId,
         conversation_id: activeConversation?.id ?? "",
         sender_id: user?.id ?? "",
         content,
@@ -148,16 +189,32 @@ export default function IndividualChatPage() {
           : null,
       };
       qc.setQueryData<ChatMessage[]>(key, [...(previous ?? []), optimistic]);
-      return { previous };
+      return { previous, optimisticId, convId };
+    },
+    onSuccess: (saved, _content, context) => {
+      if (context?.optimisticId) {
+        pendingOptimisticRef.current = pendingOptimisticRef.current.filter(
+          (entry) => entry.id !== context.optimisticId
+        );
+      }
+      const targetConvId = context?.convId ?? activeConversation?.id ?? currentId;
+      qc.setQueryData<ChatMessage[]>(["chat", "messages", targetConvId], (prev) => {
+        const list = (prev ?? []).filter((m) => m.id !== context?.optimisticId);
+        return list.some((m) => m.id === saved.id) ? list : [...list, saved];
+      });
     },
     onError: (_error, _content, context) => {
+      if (context?.optimisticId) {
+        pendingOptimisticRef.current = pendingOptimisticRef.current.filter(
+          (entry) => entry.id !== context.optimisticId
+        );
+      }
       if (context?.previous) {
-        qc.setQueryData(["chat", "messages", activeConversation?.id ?? currentId], context.previous);
+        qc.setQueryData(["chat", "messages", context.convId], context.previous);
       }
       toastError("Failed to send message.");
     },
     onSettled: () => {
-      qc.invalidateQueries({ queryKey: ["chat", "messages"] });
       qc.invalidateQueries({ queryKey: ["chat", "conversations"] });
     },
   });
@@ -167,27 +224,46 @@ export default function IndividualChatPage() {
     const conversationId = activeConversation.id;
     const unsubscribe = subscribeToConversation(conversationId, (incoming) => {
       qc.setQueryData<ChatMessage[]>(["chat", "messages", conversationId], (prev) => {
-        if (!prev) return [incoming];
-        if (
-          prev.some(
-            (m) =>
-              m.id === incoming.id ||
-              (m.id.startsWith("optimistic-") &&
-                m.content === incoming.content &&
-                m.sender_id === incoming.sender_id)
-          )
-        ) {
-          return prev;
+        const list = prev ?? [];
+        if (list.some((m) => m.id === incoming.id)) return list;
+        if (incoming.sender_id === user?.id) {
+          const matchIdx = pendingOptimisticRef.current.findIndex(
+            (entry) => entry.content === incoming.content
+          );
+          if (matchIdx !== -1) {
+            const [matched] = pendingOptimisticRef.current.splice(matchIdx, 1);
+            return list.map((m) => (m.id === matched.id ? incoming : m));
+          }
         }
-        return [...prev, incoming];
+        return [...list, incoming];
       });
-      if (!incoming.sender) {
-        qc.invalidateQueries({ queryKey: ["chat", "messages", conversationId] });
-      }
       qc.invalidateQueries({ queryKey: ["chat", "conversations"] });
     });
     return unsubscribe;
-  }, [activeConversation?.id, qc]);
+  }, [activeConversation?.id, qc, user?.id]);
+
+  const loadOlderMessages = useCallback(async () => {
+    const convId = activeConversation?.id;
+    const oldest = messages[0]?.created_at;
+    if (!convId || !oldest || loadingOlder) return;
+    setLoadingOlder(true);
+    try {
+      const older = await listConversationMessages(convId, { limit: CHAT_PAGE_SIZE, before: oldest });
+      setHasOlderMap((prev) => ({ ...prev, [convId]: older.length >= CHAT_PAGE_SIZE }));
+      if (older.length > 0) {
+        qc.setQueryData<ChatMessage[]>(["chat", "messages", convId], (prev) => {
+          const existing = prev ?? [];
+          const existingIds = new Set(existing.map((m) => m.id));
+          const uniqueOlder = older.filter((m) => !existingIds.has(m.id));
+          return [...uniqueOlder, ...existing];
+        });
+      }
+    } catch {
+      toastError("Could not load older messages.");
+    } finally {
+      setLoadingOlder(false);
+    }
+  }, [activeConversation?.id, loadingOlder, messages, qc]);
 
   const directConversations = useMemo(
     () => conversations.filter((c) => c.type === "community" || c.type === "private"),
@@ -237,6 +313,7 @@ export default function IndividualChatPage() {
     e.preventDefault();
     const body = draft.trim();
     if (!body || !activeConversation) return;
+    clearDraft();
     setDraft("");
     send.mutate(body);
   };
@@ -254,7 +331,7 @@ export default function IndividualChatPage() {
         : "Direct message";
 
   return (
-    <div className="flex flex-col gap-4">
+    <div className="space-y-6">
       <PageHeader
         title="Conversations"
         description="Chat with the community and message members privately."
@@ -265,7 +342,7 @@ export default function IndividualChatPage() {
         disabled={false}
       />
 
-      <div className="flex h-[calc(100dvh-13.5rem)] min-h-[460px] md:h-[75vh] flex-col overflow-hidden rounded-xl border border-border bg-card md:flex-row">
+      <div className="flex h-[calc(100dvh-13.5rem)] min-h-[480px] md:h-[72vh] flex-col overflow-hidden rounded-xl border border-border bg-card md:flex-row">
         <aside
           aria-label="Conversations"
           className={`w-full shrink-0 flex-col border-b border-border md:flex md:w-80 md:border-b-0 md:border-r ${
@@ -431,6 +508,19 @@ export default function IndividualChatPage() {
           </header>
 
           <div className="flex-1 space-y-4 overflow-y-auto bg-muted/25 p-3.5 sm:p-5">
+            {!loadingMessages && activeConversation?.id && hasOlderMap[activeConversation.id] && (
+              <div className="flex justify-center">
+                <button
+                  type="button"
+                  onClick={loadOlderMessages}
+                  disabled={loadingOlder}
+                  className="inline-flex min-h-[36px] items-center gap-2 rounded-lg border border-border bg-card px-3 py-1.5 text-xs font-medium text-foreground hover:bg-accent disabled:opacity-60"
+                >
+                  {loadingOlder ? <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden="true" /> : null}
+                  {loadingOlder ? "Loading older..." : "Load older messages"}
+                </button>
+              </div>
+            )}
             {loadingMessages && (
               <p className="flex items-center justify-center gap-2 py-10 text-sm text-muted-foreground">
                 <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" /> Loading messages...
@@ -468,6 +558,18 @@ export default function IndividualChatPage() {
               })}
             <div ref={endRef} />
           </div>
+
+          <AutoSaveStatus
+            lastSavedAt={lastSavedAt}
+            hasDraft={hasDraft}
+            restoredFromDraft={restoredFromDraft}
+            compact
+            className="border-t border-border/70 bg-card px-3.5 pt-2 sm:px-4"
+            onDiscard={() => {
+              clearDraft();
+              setDraft("");
+            }}
+          />
 
           <form onSubmit={handleSubmit} className="flex shrink-0 items-center gap-2.5 border-t border-border bg-card p-3 sm:p-4">
             <label htmlFor="message-draft" className="sr-only">

@@ -13,8 +13,11 @@ export const NoOrg = ({
   organizations: any[];
   targetId: string;
 }) => {
-  const { user } = useCurrentUser();
+  const { user, role } = useCurrentUser();
   const [orgLinkModalOpen, setOrgLinkModalOpen] = useState(false);
+  const isSelf = targetId === user?.id;
+  const canManage = isSelf || role === "admin";
+
   return (
     <div className="flex flex-col items-center justify-center text-center p-8 border border-dashed border-border rounded-xl bg-muted/30">
       {orgLinkModalOpen && (
@@ -29,9 +32,11 @@ export const NoOrg = ({
         No organizations yet
       </h3>
       <p className="text-sm text-muted-foreground mt-1 mb-4 max-w-sm">
-        You haven&apos;t added or been linked to any organization yet. Link one below so it appears here.
+        {isSelf
+          ? "You haven't added or been linked to any organization yet. Link one below so it appears here."
+          : "This member hasn't added or been linked to any organization yet."}
       </p>
-      {targetId === user?.id && (
+      {canManage && (
         <button
           type="button"
           onClick={() => setOrgLinkModalOpen(true)}
@@ -54,6 +59,9 @@ export const ShowOrganizationOnProfile = ({
   targetId: string;
   allOrganizations: any[];
 }) => {
+  const { user } = useCurrentUser();
+  const isSelf = targetId === user?.id;
+
   if (orgs.length === 0) {
     return <NoOrg organizations={allOrganizations} targetId={targetId} />;
   }
@@ -97,7 +105,7 @@ export const ShowOrganizationOnProfile = ({
 
             <div className="flex flex-col">
               <span className="text-xs font-semibold text-muted-foreground mb-1">
-                Your Position
+                {isSelf ? "Your Position" : "Position / Role"}
               </span>
               <DisplayField text={org?.position} />
             </div>
@@ -106,7 +114,7 @@ export const ShowOrganizationOnProfile = ({
               <span className="text-xs font-semibold text-muted-foreground mb-1">
                 Website
               </span>
-              <DisplayField text={org?.website} />
+              <DisplayField text={org?.website} asLink />
             </div>
 
             <div className="flex flex-col">

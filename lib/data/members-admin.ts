@@ -115,6 +115,7 @@ export type MemberUpdateFields = {
   district_id?: string | null;
   sector_id?: string | null;
   nearest_landmark?: string | null;
+  avatar_path?: string | null;
   status?: "invited" | "active" | "inactive" | "deleted";
 };
 

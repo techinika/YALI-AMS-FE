@@ -1,11 +1,13 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import dayjs from "dayjs";
 import { Trash2 } from "lucide-react";
+import { AutoSaveStatus } from "../parts/AutoSaveStatus";
 import { CustomInputError } from "../ui/input-error";
 import { toastError, toastSuccess } from "@/lib/toast";
+import { readStoredDraft, useFormAutoSave } from "@/lib/hooks/use-form-autosave";
 import {
   createTrack,
   deleteTrack,
@@ -13,10 +15,32 @@ import {
   listTracksAdmin,
 } from "@/lib/data/reference-admin";
 
+const TRACK_DRAFT_KEY = "yali.draft.data.track";
+const emptyTrackDraft = { name: "" };
+
 export default function Tracks() {
   const qc = useQueryClient();
   const [name, setName] = useState("");
   const [error, setError] = useState<string | undefined>();
+  const [hydrated, setHydrated] = useState(false);
+
+  const draftValues = useMemo(() => ({ name }), [name]);
+  const { lastSavedAt, hasDraft, restoredFromDraft, markRestored, clearDraft } = useFormAutoSave({
+    storageKey: TRACK_DRAFT_KEY,
+    values: draftValues,
+    baseline: emptyTrackDraft,
+    enabled: hydrated,
+    hasContent: (v) => v.name.trim().length > 0,
+  });
+
+  useEffect(() => {
+    const stored = readStoredDraft<{ name?: string }>(TRACK_DRAFT_KEY);
+    if (stored?.data?.name?.trim()) {
+      setName(stored.data.name);
+      markRestored(true);
+    }
+    setHydrated(true);
+  }, [markRestored]);
 
   const { data: tracks = [], isLoading, isError } = useQuery({
     queryKey: ["admin", "tracks"],
@@ -30,6 +54,7 @@ export default function Tracks() {
   const create = useMutation({
     mutationFn: createTrack,
     onSuccess: async () => {
+      clearDraft();
       setName("");
       setError(undefined);
       await qc.invalidateQueries({ queryKey: ["admin", "tracks"] });
@@ -59,13 +84,25 @@ export default function Tracks() {
   };
 
   return (
-    <div className="rounded-xl border border-border bg-card p-4 sm:p-5">
+    <div className="rounded-xl border border-border bg-card p-5 sm:p-6">
       <div className="flex flex-col gap-5 lg:flex-row">
         <section aria-labelledby="add-track" className="h-fit rounded-xl border border-border bg-background p-4 sm:p-5 lg:w-1/3">
           <h2 id="add-track" className="mb-4 border-b border-border pb-2 text-base font-semibold text-foreground">
             Add track
           </h2>
           <form onSubmit={handleSubmit} className="space-y-4" noValidate>
+            <AutoSaveStatus
+              lastSavedAt={lastSavedAt}
+              hasDraft={hasDraft}
+              restoredFromDraft={restoredFromDraft}
+              compact
+              className="border-b border-border pb-2"
+              onDiscard={() => {
+                clearDraft();
+                setName("");
+                setError(undefined);
+              }}
+            />
             <div>
               <label htmlFor="track-name" className="mb-1.5 block text-sm font-medium text-foreground">
                 Track name

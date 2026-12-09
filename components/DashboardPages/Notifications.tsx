@@ -9,6 +9,7 @@ import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { PageHeader } from "../parts/PageHeader";
 import { NotificationSkeleton } from "../ui/skeleton";
 import { listMyNotifications, markNotificationOpened } from "@/lib/data/notifications";
+import { parseNotificationActions, sanitizeNotificationHtml } from "@/lib/notifications/format";
 
 dayjs.extend(relativeTime);
 
@@ -97,7 +98,7 @@ function Notifications() {
   }, [deepLinkId, sortedNotifications, currentNotificationId, isLoading, openMutation]);
 
   return (
-    <div className="flex flex-col gap-4">
+    <div className="space-y-6">
       <PageHeader
         title="Notifications"
         description="Access system messages, alerts, and updates related to your account."
@@ -108,7 +109,7 @@ function Notifications() {
         disabled={true}
       />
 
-      <div className="flex flex-col lg:flex-row bg-card border border-border rounded-xl overflow-hidden min-h-[65vh]">
+      <div className="flex flex-col lg:flex-row bg-card border border-border rounded-xl overflow-hidden min-h-[480px] lg:h-[72vh]">
         <aside
           aria-label="Notification list"
           className={`w-full lg:w-96 border-b lg:border-b-0 lg:border-r border-border shrink-0 ${
@@ -209,29 +210,65 @@ function Notifications() {
                     {dayjs(selectedNotification.created_at).format("MMMM D, YYYY h:mm A")}
                   </p>
                 </div>
-                <div className="text-sm sm:text-base leading-relaxed text-foreground whitespace-pre-wrap">
-                  {selectedNotification.message}
-                </div>
-                {selectedNotification.link && (
-                  selectedNotification.link.startsWith("/") ? (
-                    <button
-                      type="button"
-                      onClick={() => router.push(selectedNotification.link!)}
-                      className="min-h-[44px] w-full sm:w-auto px-5 py-2 bg-primary text-primary-foreground text-sm font-semibold rounded-lg hover:bg-primary/90 transition-colors"
-                    >
-                      Open
-                    </button>
-                  ) : /^https?:\/\//i.test(selectedNotification.link) ? (
-                    <a
-                      href={selectedNotification.link}
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      className="inline-flex min-h-[44px] w-full sm:w-auto items-center justify-center px-5 py-2 bg-primary text-primary-foreground text-sm font-semibold rounded-lg hover:bg-primary/90 transition-colors"
-                    >
-                      Open
-                    </a>
-                  ) : null
-                )}
+                <div
+                  className="prose prose-sm sm:prose-base max-w-none leading-relaxed text-foreground [&_a]:text-primary [&_a]:underline [&_a]:font-medium"
+                  dangerouslySetInnerHTML={{
+                    __html: sanitizeNotificationHtml(selectedNotification.message),
+                  }}
+                />
+                {(() => {
+                  const actions = parseNotificationActions(selectedNotification.link);
+                  if (actions.length === 0) return null;
+                  return (
+                    <div className="flex flex-wrap gap-2.5 pt-1">
+                      {actions.map((act) => {
+                        if (act.kind === "dismiss") {
+                          return (
+                            <button
+                              key={act.id}
+                              type="button"
+                              onClick={() => {
+                                if (!selectedNotification.opened) {
+                                  openMutation.mutate(selectedNotification.id);
+                                }
+                              }}
+                              disabled={selectedNotification.opened || openMutation.isPending}
+                              className="min-h-[44px] w-full sm:w-auto px-5 py-2 border border-border bg-card text-foreground text-sm font-semibold rounded-lg hover:bg-accent transition-colors disabled:opacity-50"
+                            >
+                              {selectedNotification.opened ? "Read" : act.label}
+                            </button>
+                          );
+                        }
+                        if (act.external && act.href) {
+                          return (
+                            <a
+                              key={act.id}
+                              href={act.href}
+                              target="_blank"
+                              rel="noopener noreferrer"
+                              className="inline-flex min-h-[44px] w-full sm:w-auto items-center justify-center px-5 py-2 bg-primary text-primary-foreground text-sm font-semibold rounded-lg hover:bg-primary/90 transition-colors"
+                            >
+                              {act.label}
+                            </a>
+                          );
+                        }
+                        if (act.href) {
+                          return (
+                            <button
+                              key={act.id}
+                              type="button"
+                              onClick={() => router.push(act.href!)}
+                              className="min-h-[44px] w-full sm:w-auto px-5 py-2 bg-primary text-primary-foreground text-sm font-semibold rounded-lg hover:bg-primary/90 transition-colors"
+                            >
+                              {act.label}
+                            </button>
+                          );
+                        }
+                        return null;
+                      })}
+                    </div>
+                  );
+                })()}
               </div>
             ) : (
               <div className="py-12 text-center text-sm text-muted-foreground">

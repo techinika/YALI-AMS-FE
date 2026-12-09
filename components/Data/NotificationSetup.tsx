@@ -4,9 +4,11 @@ import { useEffect, useMemo, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import dayjs from "dayjs";
 import relativeTime from "dayjs/plugin/relativeTime";
+import { AutoSaveStatus } from "../parts/AutoSaveStatus";
 import { Button } from "../ui/Button";
 import { toastError, toastSuccess, toastWarning } from "@/lib/toast";
 import RichTextEditor from "../ui/rich-text-editor";
+import { readStoredDraft, useFormAutoSave } from "@/lib/hooks/use-form-autosave";
 import {
   listNotificationTemplates,
   updateNotificationTemplate,
@@ -41,6 +43,25 @@ export default function NotificationSetup() {
     [templates, selectedId]
   );
 
+  const [hydratedId, setHydratedId] = useState<string | null>(null);
+
+  const draftBaseline = useMemo(
+    () => ({
+      message: selected ? selected.message || "Add the notification here" : "",
+      linkIds: selected?.link ? selected.link.split("+").filter(Boolean) : [],
+    }),
+    [selected]
+  );
+  const draftValues = useMemo(() => ({ message, linkIds }), [message, linkIds]);
+  const draftKey = selectedId ? `yali.draft.data.notification.${selectedId}` : null;
+
+  const { lastSavedAt, hasDraft, restoredFromDraft, markRestored, clearDraft } = useFormAutoSave({
+    storageKey: draftKey,
+    values: draftValues,
+    baseline: draftBaseline,
+    enabled: Boolean(selected) && hydratedId === selected?.id,
+  });
+
   useEffect(() => {
     if (selectedId && templates.some((t) => t.id === selectedId)) return;
     const first = templates[0] ?? null;
@@ -49,14 +70,25 @@ export default function NotificationSetup() {
 
   useEffect(() => {
     if (!selected) return;
-    setMessage(selected.message || "Add the notification here");
-    setLinkIds(selected.link ? selected.link.split("+").filter(Boolean) : []);
-  }, [selected]);
+    const key = `yali.draft.data.notification.${selected.id}`;
+    const stored = readStoredDraft<{ message?: string; linkIds?: string[] }>(key);
+    const nextMessage = typeof stored?.data?.message === "string" ? stored.data.message : draftBaseline.message;
+    const nextLinks = Array.isArray(stored?.data?.linkIds) ? stored.data.linkIds : draftBaseline.linkIds;
+    const isDifferent =
+      JSON.stringify({ message: nextMessage, linkIds: nextLinks }) !== JSON.stringify(draftBaseline);
+
+    setMessage(nextMessage);
+    setLinkIds(nextLinks);
+    markRestored(isDifferent);
+    setHydratedId(selected.id);
+  }, [selected, draftBaseline, markRestored]);
 
   const update = useMutation({
     mutationFn: (input: { id: string; message: string; link: string }) =>
       updateNotificationTemplate(input.id, { message: input.message, link: input.link }),
     onSuccess: async () => {
+      clearDraft();
+      setHydratedId(null);
       await qc.invalidateQueries({ queryKey: ["admin", "notification_templates"] });
       toastSuccess("Notification updated successfully!");
     },
@@ -79,7 +111,7 @@ export default function NotificationSetup() {
   };
 
   return (
-    <div className="rounded-xl border border-border bg-card p-4 sm:p-5">
+    <div className="rounded-xl border border-border bg-card p-5 sm:p-6">
       <div className="flex flex-col gap-5 lg:flex-row lg:h-[68vh] lg:min-h-[28rem]">
         <section aria-labelledby="notification-types" className="shrink-0 overflow-y-auto max-h-60 lg:max-h-none rounded-xl border border-border bg-background lg:w-1/3">
           <h2 id="notification-types" className="sticky top-0 z-10 border-b border-border bg-background px-4 py-3 text-base font-semibold text-foreground">
@@ -128,6 +160,18 @@ export default function NotificationSetup() {
 
           {selected ? (
             <div className="flex-1 overflow-y-auto p-4 sm:p-5 space-y-5">
+              <AutoSaveStatus
+                lastSavedAt={lastSavedAt}
+                hasDraft={hasDraft}
+                restoredFromDraft={restoredFromDraft}
+                compact
+                className="border-b border-border pb-2.5"
+                onDiscard={() => {
+                  clearDraft();
+                  setMessage(draftBaseline.message);
+                  setLinkIds(draftBaseline.linkIds);
+                }}
+              />
               <div>
                 <p className="mb-2 text-sm font-semibold text-foreground">
                   Message

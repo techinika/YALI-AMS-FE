@@ -3,9 +3,11 @@
 import { useEffect, useMemo, useState } from "react";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { Check, Search, X } from "lucide-react";
+import { AutoSaveStatus } from "@/components/parts/AutoSaveStatus";
 import { createGroupConversation } from "@/lib/data/chat";
 import { listProfiles } from "@/lib/data/profiles";
 import { toastError, toastSuccess } from "@/lib/toast";
+import { readStoredDraft, useFormAutoSave } from "@/lib/hooks/use-form-autosave";
 
 type MemberLike = {
   id: string;
@@ -18,6 +20,8 @@ type MemberLike = {
 function memberName(member: MemberLike) {
   return [member.firstName ?? member.first_name, member.lastName ?? member.last_name].filter(Boolean).join(" ") || "Member";
 }
+
+const CREATE_GROUP_DRAFT_KEY = "yali.draft.create-group";
 
 function CreateGroupChat({
   setShowCreateModal,
@@ -34,10 +38,36 @@ function CreateGroupChat({
   const [name, setName] = useState("");
   const [search, setSearch] = useState("");
   const [selected, setSelected] = useState<string[]>([]);
+  const [hydrated, setHydrated] = useState(false);
+
+  const initialMemberIds = useMemo(() => members.map((m) => m.id), [members]);
+  const draftBaseline = useMemo(
+    () => ({ name: "", selected: initialMemberIds }),
+    [initialMemberIds]
+  );
+  const draftValues = useMemo(() => ({ name, selected }), [name, selected]);
+
+  const { lastSavedAt, hasDraft, restoredFromDraft, markRestored, clearDraft } = useFormAutoSave({
+    storageKey: CREATE_GROUP_DRAFT_KEY,
+    values: draftValues,
+    baseline: draftBaseline,
+    enabled: hydrated,
+    hasContent: (v) => v.name.trim().length > 0 || v.selected.length > initialMemberIds.length,
+  });
 
   useEffect(() => {
-    setSelected(members.map((m) => m.id));
-  }, [members]);
+    const stored = readStoredDraft<{ name?: string; selected?: string[] }>(CREATE_GROUP_DRAFT_KEY);
+    const storedName = typeof stored?.data?.name === "string" ? stored.data.name : "";
+    const storedSelected = Array.isArray(stored?.data?.selected) ? stored.data.selected : [];
+    const mergedSelected = Array.from(new Set([...initialMemberIds, ...storedSelected]));
+    const hasRestored =
+      storedName.trim().length > 0 || mergedSelected.length > initialMemberIds.length;
+
+    setName(storedName);
+    setSelected(mergedSelected);
+    markRestored(hasRestored);
+    setHydrated(true);
+  }, [initialMemberIds, markRestored]);
 
   useEffect(() => {
     const handler = (e: KeyboardEvent) => {
@@ -75,6 +105,7 @@ function CreateGroupChat({
         memberIds: selected,
       }),
     onSuccess: (conversationId) => {
+      clearDraft();
       toastSuccess("Group created successfully!");
       setShowCreateModal(false);
       onCreated?.(conversationId);
@@ -110,6 +141,18 @@ function CreateGroupChat({
         </div>
 
         <div className="flex-1 overflow-y-auto space-y-5 p-5">
+          <AutoSaveStatus
+            lastSavedAt={lastSavedAt}
+            hasDraft={hasDraft}
+            restoredFromDraft={restoredFromDraft}
+            compact
+            className="border-b border-border pb-2.5"
+            onDiscard={() => {
+              clearDraft();
+              setName("");
+              setSelected(initialMemberIds);
+            }}
+          />
           <div>
             <label htmlFor="group-name" className="mb-1.5 block text-xs font-semibold uppercase tracking-wider text-muted-foreground">
               Group name

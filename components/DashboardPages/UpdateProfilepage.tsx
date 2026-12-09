@@ -1,11 +1,13 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useSearchParams } from "next/navigation";
-import { Edit2, RotateCcw, Save, Sparkles, Upload, X } from "lucide-react";
+import { Check, Edit2, RotateCcw, Save, Sparkles, Upload, X } from "lucide-react";
 import Loading from "@/app/loading";
 import { PageHeader } from "../parts/PageHeader";
+import { AutoSaveStatus } from "../parts/AutoSaveStatus";
+import { RequiredProgress } from "../parts/RequiredProgress";
 import { TextAreaField } from "../ui/textarea";
 import { TailwindInput } from "../ui/TailInput";
 import { Combobox } from "../ui/combobox";
@@ -27,6 +29,7 @@ import { listOrganizations, listUserOrganizations } from "@/lib/data/organizatio
 import { fileToAvatar, updateMember } from "@/lib/data/members-admin";
 import { generateProfileBio } from "@/lib/data/matchmaking";
 import { toastError, toastSuccess } from "@/lib/toast";
+import { readStoredDraft, useFormAutoSave } from "@/lib/hooks/use-form-autosave";
 
 type FormValues = {
   firstName: string;
@@ -114,6 +117,7 @@ export default function UpdateProfilePage() {
   const [activeTab, setActiveTab] = useState(0);
   const [imagePreview, setImagePreview] = useState<string | null>(null);
   const [avatarFile, setAvatarFile] = useState<File | null>(null);
+  const [avatarRemoved, setAvatarRemoved] = useState(false);
   const [message, setMessage] = useState<{ kind: "success" | "error"; text: string } | null>(null);
   const [previousBio, setPreviousBio] = useState<string | null>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
@@ -163,14 +167,75 @@ export default function UpdateProfilePage() {
     },
   });
 
-  useEffect(() => {
-    if (!profile) return;
-    setValues(valuesFromProfile(profile));
-    setImagePreview(profile.avatar_path ?? null);
-  }, [profile]);
+  const baselineValues = useMemo(() => valuesFromProfile(profile), [profile]);
+  const draftStorageKey = targetId ? `yali.draft.profile-update.${targetId}` : null;
+  const [hydratedTargetId, setHydratedTargetId] = useState<string | null>(null);
 
-  const founded = userOrganizations.filter((org) => org.relation === "founded");
-  const employed = userOrganizations.filter((org) => org.relation === "employed");
+  const {
+    lastSavedAt,
+    hasDraft,
+    restoredFromDraft,
+    markRestored,
+    clearDraft,
+  } = useFormAutoSave<FormValues>({
+    storageKey: draftStorageKey,
+    values,
+    baseline: baselineValues,
+    enabled: Boolean(profile) && hydratedTargetId === targetId,
+  });
+
+  useEffect(() => {
+    setErrors({});
+    setMessage(null);
+    setPreviousBio(null);
+    setAvatarFile(null);
+    setAvatarRemoved(false);
+    setHydratedTargetId(null);
+  }, [targetId]);
+
+  useEffect(() => {
+    if (!profile || !targetId) return;
+    if (hydratedTargetId === targetId) return;
+
+    const stored = readStoredDraft<Partial<FormValues>>(draftStorageKey);
+    const merged = stored?.data ? { ...baselineValues, ...stored.data } : baselineValues;
+    const isDifferent = JSON.stringify(merged) !== JSON.stringify(baselineValues);
+
+    setValues(merged);
+    markRestored(isDifferent);
+    setImagePreview(profile.avatar_path ?? null);
+    setAvatarRemoved(false);
+    setHydratedTargetId(targetId);
+  }, [profile, targetId, hydratedTargetId, draftStorageKey, baselineValues, markRestored]);
+
+  const founded = userOrganizations.filter((org) => org.relation === "founded" || org.relation_type === "founded");
+  const employed = userOrganizations.filter((org) => org.relation === "employed" || org.relation_type === "employed");
+
+  const requiredProgress = useMemo(() => {
+    const items: Array<{ label: string; filled: boolean }> = [
+      { label: "First name", filled: values.firstName.trim().length > 0 },
+      { label: "Last name", filled: values.lastName.trim().length > 0 },
+      { label: "Resident country", filled: Boolean(values.countryId) },
+    ];
+    if (values.countryId === "RW") {
+      items.push(
+        { label: "District", filled: Boolean(values.districtId) },
+        { label: "Sector", filled: Boolean(values.sectorId) }
+      );
+    } else if (values.countryId) {
+      items.push({ label: "State / province", filled: Boolean(values.stateId) });
+    } else {
+      items.push({ label: "Location region", filled: false });
+    }
+    const completed = items.filter((item) => item.filled).length;
+    const total = items.length;
+    return {
+      completed,
+      total,
+      percent: Math.round((completed / total) * 100),
+      missingLabels: items.filter((item) => !item.filled).map((item) => item.label),
+    };
+  }, [values.firstName, values.lastName, values.countryId, values.districtId, values.sectorId, values.stateId]);
 
   const validate = () => {
     const next: Partial<Record<keyof FormValues, string>> = {};
@@ -219,16 +284,20 @@ export default function UpdateProfilePage() {
           district_id: values.countryId === "RW" ? values.districtId || null : null,
           sector_id: values.countryId === "RW" ? values.sectorId || null : null,
           nearest_landmark: values.nearestLandmark.trim(),
+          ...(avatarRemoved && !avatarFile ? { avatar_path: null } : {}),
         },
         avatar
       );
       if (error) throw new Error("Could not save the profile.");
     },
     onSuccess: async () => {
+      clearDraft();
       setMessage({ kind: "success", text: "Profile updated successfully." });
       setAvatarFile(null);
+      setAvatarRemoved(false);
       await qc.invalidateQueries({ queryKey: ["profile", targetId] });
       await qc.invalidateQueries({ queryKey: ["profiles"] });
+      setHydratedTargetId(null);
     },
     onError: (error: Error) => setMessage({ kind: "error", text: error.message }),
   });
@@ -307,6 +376,8 @@ export default function UpdateProfilePage() {
   const tabs = [
     {
       label: "Personal & social",
+      statusText: `${requiredProgress.completed}/${requiredProgress.total}`,
+      complete: requiredProgress.completed === requiredProgress.total,
       content: (
         <div className="grid gap-4 sm:grid-cols-2">
           <TailwindInput id="firstName" label="First name" value={values.firstName} onChange={update("firstName")} error={!!errors.firstName} helperText={errors.firstName} required />
@@ -338,16 +409,20 @@ export default function UpdateProfilePage() {
     },
     {
       label: "Initiatives (founded)",
+      statusText: String(founded.length),
+      complete: false,
       content: <ShowOrganizationToUpdate orgs={founded} userId={targetId} refetch={() => qc.invalidateQueries({ queryKey: ["user-organizations", targetId] })} organizations={organizations} />,
     },
     {
       label: "Employment",
+      statusText: String(employed.length),
+      complete: false,
       content: <ShowOrganizationToUpdate orgs={employed} userId={targetId} refetch={() => qc.invalidateQueries({ queryKey: ["user-organizations", targetId] })} organizations={organizations} />,
     },
   ];
 
   return (
-    <div className="space-y-5">
+    <div className="space-y-6">
       <PageHeader
         title={isSelf ? "Update my profile" : "Update member profile"}
         description="Update the member's details, then save your changes."
@@ -370,6 +445,17 @@ export default function UpdateProfilePage() {
       )}
 
       <div className="rounded-xl border border-border bg-card p-5 sm:p-6">
+        <AutoSaveStatus
+          lastSavedAt={lastSavedAt}
+          hasDraft={hasDraft}
+          restoredFromDraft={restoredFromDraft}
+          onDiscard={() => {
+            clearDraft();
+            setValues(baselineValues);
+            setErrors({});
+          }}
+          className="mb-5"
+        />
         <div className="mb-6 flex flex-col gap-6 border-b border-border pb-6 lg:flex-row">
           <div className="flex w-full shrink-0 flex-col items-center lg:w-56 lg:items-start">
             <h2 className="mb-3 text-sm font-semibold text-foreground">Profile picture</h2>
@@ -398,6 +484,7 @@ export default function UpdateProfilePage() {
                   const file = e.target.files?.[0];
                   if (!file) return;
                   setAvatarFile(file);
+                  setAvatarRemoved(false);
                   const reader = new FileReader();
                   reader.onloadend = () => setImagePreview(String(reader.result ?? ""));
                   reader.readAsDataURL(file);
@@ -419,10 +506,11 @@ export default function UpdateProfilePage() {
                 onClick={() => {
                   setImagePreview(null);
                   setAvatarFile(null);
+                  setAvatarRemoved(Boolean(profile?.avatar_path));
                 }}
                 className="mt-2 inline-flex min-h-[36px] items-center gap-1 text-xs font-medium text-red-600 transition hover:text-red-700"
               >
-                <X className="h-3.5 w-3.5" aria-hidden="true" /> Clear selection
+                <X className="h-3.5 w-3.5" aria-hidden="true" /> {profile?.avatar_path ? "Remove picture" : "Clear selection"}
               </button>
             )}
           </div>
@@ -497,6 +585,14 @@ export default function UpdateProfilePage() {
         </div>
 
         <div>
+          <RequiredProgress
+            label="Profile form completion"
+            completed={requiredProgress.completed}
+            total={requiredProgress.total}
+            missingLabels={requiredProgress.missingLabels}
+            className="mb-5 border-b border-border pb-4"
+          />
+
           <div className="border-b border-border overflow-x-auto" role="tablist" aria-label="Update profile sections">
             <div className="flex -mb-px whitespace-nowrap">
               {tabs.map((tab, index) => (
@@ -506,13 +602,25 @@ export default function UpdateProfilePage() {
                   role="tab"
                   aria-selected={index === activeTab}
                   onClick={() => setActiveTab(index)}
-                  className={`min-h-[44px] px-4 py-3 text-sm font-medium border-b-2 transition-colors cursor-pointer ${
+                  className={`inline-flex min-h-[44px] shrink-0 items-center gap-2 whitespace-nowrap px-4 py-3 text-sm font-medium border-b-2 transition-colors cursor-pointer ${
                     index === activeTab
                       ? "border-primary font-semibold text-primary"
                       : "border-transparent text-muted-foreground hover:border-border hover:text-foreground"
                   }`}
                 >
-                  {tab.label}
+                  <span>{tab.label}</span>
+                  <span
+                    className={`inline-flex items-center gap-0.5 text-xs tabular-nums ${
+                      tab.complete
+                        ? "font-semibold text-emerald-700"
+                        : index === activeTab
+                          ? "text-primary/80"
+                          : "text-muted-foreground"
+                    }`}
+                  >
+                    {tab.complete && <Check className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />}
+                    {tab.statusText}
+                  </span>
                 </button>
               ))}
             </div>

@@ -8,6 +8,7 @@ import { getDashboardStats } from "@/lib/data/stats";
 import { listActivityTrend, listTopMembers } from "@/lib/data/activity";
 import { useCurrentUser } from "@/lib/data/use-current-user";
 import { RecentEventsCard } from "../parts/RecentEvents";
+import { PageHeader } from "../parts/PageHeader";
 
 type Tone = "brand" | "amber" | "green" | "rose";
 
@@ -32,7 +33,7 @@ const StatCard: React.FC<StatCardProps> = React.memo(({ title, value, icon, href
   return (
     <Link
       href={href}
-      className="group block rounded-xl border border-border bg-card p-5 transition-colors hover:border-primary/40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
+      className="group block rounded-xl border border-border bg-card p-5 sm:p-6 transition-colors hover:border-primary/40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
     >
       <div className="flex items-start gap-4">
         <div className={`flex h-11 w-11 shrink-0 items-center justify-center rounded-lg ${t.iconBg} ${t.icon}`}>
@@ -177,14 +178,10 @@ export default function DashboardHome() {
 
   return (
     <div className="space-y-6">
-      <header>
-        <h1 className="text-2xl font-bold tracking-tight text-foreground sm:text-3xl text-balance">
-          Dashboard overview
-        </h1>
-        <p className="mt-1 text-sm text-muted-foreground sm:text-base">
-          A quick glance at key community metrics and recent activity.
-        </p>
-      </header>
+      <PageHeader
+        title="Dashboard overview"
+        description="A quick glance at key community metrics and recent activity."
+      />
 
       <section aria-label="Key metrics">
         <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
@@ -196,7 +193,7 @@ export default function DashboardHome() {
 
       <section
         aria-label="Activity and insights"
-        className={`grid grid-cols-1 gap-5 ${role === "admin" ? "xl:grid-cols-2" : ""}`}
+        className={`grid grid-cols-1 gap-6 ${role === "admin" ? "xl:grid-cols-2" : ""}`}
       >
         {role === "admin" && <RecentEventsCard />}
         <ActivityTrendCard points={trend} loading={trendLoading} />

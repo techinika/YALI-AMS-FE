@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useEffect, useRef, useState } from "react";
+import React, { useEffect, useLayoutEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import {
@@ -46,21 +46,24 @@ export default function DashboardShell({ children }: { children: React.ReactNode
   const { user, role, loading } = useCurrentUser();
   const [mobileOpen, setMobileOpen] = useState(false);
   const [collapsed, setCollapsed] = useState(false);
+  const [sidebarReady, setSidebarReady] = useState(false);
   const drawerRef = useRef<HTMLDivElement>(null);
   const menuButtonRef = useRef<HTMLButtonElement>(null);
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     try {
       const saved = localStorage.getItem(COLLAPSE_KEY);
       if (saved === "1") setCollapsed(true);
     } catch {}
+    setSidebarReady(true);
   }, []);
 
   useEffect(() => {
+    if (!sidebarReady) return;
     try {
       localStorage.setItem(COLLAPSE_KEY, collapsed ? "1" : "0");
     } catch {}
-  }, [collapsed]);
+  }, [collapsed, sidebarReady]);
 
   useEffect(() => {
     setMobileOpen(false);
@@ -150,14 +153,18 @@ export default function DashboardShell({ children }: { children: React.ReactNode
 
       {/* Desktop persistent sidebar */}
       <aside
-        className={`hidden lg:fixed lg:inset-y-0 lg:left-0 lg:z-40 lg:flex lg:flex-col lg:border-r lg:border-sidebar-border lg:bg-sidebar lg:transition-[width] lg:duration-200 ${
-          collapsed ? "lg:w-20" : "lg:w-64"
-        }`}
+        className={`hidden lg:fixed lg:inset-y-0 lg:left-0 lg:z-40 lg:flex lg:flex-col lg:border-r lg:border-sidebar-border lg:bg-sidebar ${
+          sidebarReady ? "lg:transition-[width] lg:duration-200" : ""
+        } ${collapsed ? "lg:w-20" : "lg:w-64"}`}
       >
         <Sidebar isAdmin={isAdmin} isSidebarOpen={true} collapsed={collapsed} />
       </aside>
 
-      <div className={`flex min-h-screen flex-col transition-[padding] duration-200 ${collapsed ? "lg:pl-20" : "lg:pl-64"}`}>
+      <div
+        className={`flex min-h-screen flex-col ${
+          sidebarReady ? "transition-[padding] duration-200" : ""
+        } ${collapsed ? "lg:pl-20" : "lg:pl-64"}`}
+      >
         <header className="sticky top-0 z-30 flex h-14 items-center justify-between gap-3 border-b border-border bg-card/95 px-3 backdrop-blur supports-[backdrop-filter]:bg-card/85 sm:h-16 sm:px-6">
           <div className="flex min-w-0 items-center gap-2">
             <button

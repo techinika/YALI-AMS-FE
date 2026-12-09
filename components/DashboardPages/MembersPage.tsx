@@ -15,7 +15,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { listProfiles, profileToMember } from "@/lib/data/profiles";
 import { deleteMember, exportMembers, reinviteMember } from "@/lib/data/members-admin";
 import { getOrCreateDirectConversation } from "@/lib/data/chat";
-import { listCohorts, listTracks } from "@/lib/data/reference";
+import { listCohorts, listCountries, listTracks } from "@/lib/data/reference";
 import { parseDirectorySearch } from "@/lib/data/matchmaking";
 import { useCurrentUser } from "@/lib/data/use-current-user";
 
@@ -90,7 +90,7 @@ const MemberRow = React.memo(
             >
               <Eye className="w-4 h-4" aria-hidden="true" />
             </button>
-            {isAdmin && member.status === userStatusTypes?.ACTIVE && (
+            {isAdmin && member.status !== userStatusTypes.DELETED && (
               <button
                 type="button"
                 onClick={() => onEdit(member.id)}
@@ -153,11 +153,17 @@ const MembersPage = () => {
   const [aiQuery, setAiQuery] = useState("");
   const [aiSummary, setAiSummary] = useState<string | null>(null);
 
+  const { data: countriesRes } = useQuery({ queryKey: ["ref", "countries"], queryFn: async () => (await listCountries()).data ?? [] });
   const { data: cohortsRes } = useQuery({ queryKey: ["ref", "cohorts"], queryFn: async () => (await listCohorts()).data ?? [] });
   const { data: tracksRes } = useQuery({ queryKey: ["ref", "tracks"], queryFn: async () => (await listTracks()).data ?? [] });
+  const countries = useMemo(() => (countriesRes ?? []) as Array<{ id: string; name: string }>, [countriesRes]);
   const cohorts = useMemo(() => (cohortsRes ?? []) as Array<{ id: string | number; name: string }>, [cohortsRes]);
   const tracks = useMemo(() => (tracksRes ?? []) as Array<{ id: string; name: string }>, [tracksRes]);
 
+  const selectedCountryId = useMemo(
+    () => countries.find((c) => c.name === filters.country)?.id,
+    [countries, filters.country]
+  );
   const selectedCohortId = useMemo(
     () => cohorts.find((c) => c.name === filters.cohort)?.id,
     [cohorts, filters.cohort]
@@ -168,12 +174,13 @@ const MembersPage = () => {
   );
 
   const { data: profilesRes, isLoading, isError, refetch } = useQuery({
-    queryKey: ["profiles", currentPage, searchTerm, selectedCohortId ?? "", selectedTrackId ?? "", filters.status],
+    queryKey: ["profiles", currentPage, searchTerm, selectedCountryId ?? "", selectedCohortId ?? "", selectedTrackId ?? "", filters.status],
     queryFn: async () => {
       const res = await listProfiles({
         page: currentPage,
         limit: MEMBERS_PER_PAGE,
         search: searchTerm || undefined,
+        countryId: selectedCountryId,
         cohortId: selectedCohortId,
         trackId: selectedTrackId,
         status: filters.status || undefined,
@@ -244,16 +251,7 @@ const MembersPage = () => {
     onError: (error: Error) => toastError(error.message || "Failed to re-invite the member."),
   });
 
-  const filteredMembers = useMemo(() => {
-    return members.filter((member: Member) => {
-      const matchesFilters =
-        (!filters.cohort || member?.cohort?.name === filters.cohort) &&
-        (!filters.track || member?.track?.name === filters.track) &&
-        (!filters.status || member?.status === filters.status) &&
-        (!filters.country || member?.residentCountry?.name === filters.country);
-      return matchesFilters;
-    });
-  }, [filters, members]);
+  const filteredMembers = members;
 
   const handleView = useCallback((id: string) => router.push(`/dashboard/profile?userId=${id}`), [router]);
   const handleEdit = useCallback((id: string) => router.push(`/dashboard/profile/update?userId=${id}`), [router]);
@@ -317,7 +315,7 @@ const MembersPage = () => {
   const totalPages = Math.max(1, Math.ceil(totalMembers / MEMBERS_PER_PAGE));
 
   return (
-    <div className="space-y-5">
+    <div className="space-y-6">
       <InviteUserModal isOpen={isModalOpen} onClose={() => setIsModalOpen(false)} refetchUsers={() => qc.invalidateQueries({ queryKey: ["profiles"] })} />
 
       {deleteOpen && (
@@ -348,7 +346,7 @@ const MembersPage = () => {
         Icon2={Download}
       />
 
-      <div className="bg-card border border-border p-4 sm:p-5 rounded-xl space-y-4">
+      <div className="bg-card border border-border p-5 sm:p-6 rounded-xl space-y-4">
         <form
           onSubmit={(e) => {
             e.preventDefault();
@@ -410,6 +408,9 @@ const MembersPage = () => {
           </div>
 
           <div className="lg:col-span-2">
+            <FilterDropdown title="Country" options={countries} onChange={(e) => { setFilters((p) => ({ ...p, country: e.target.value })); setCurrentPage(1); }} value={filters.country} />
+          </div>
+          <div className="lg:col-span-2">
             <FilterDropdown title="Cohort" options={cohorts} onChange={(e) => { setFilters((p) => ({ ...p, cohort: e.target.value })); setCurrentPage(1); }} value={filters.cohort} />
           </div>
           <div className="lg:col-span-2">
@@ -421,11 +422,11 @@ const MembersPage = () => {
             </div>
           )}
 
-          <div className={isAdmin ? "lg:col-span-2" : "lg:col-span-4"}>
+          <div className={isAdmin ? "sm:col-span-2 lg:col-span-12 lg:flex lg:justify-end" : "lg:col-span-2"}>
             <button
               type="button"
               onClick={() => { setSearchTerm(""); setAiQuery(""); setAiSummary(null); setFilters({ country: "", cohort: "", track: "", status: "" }); setCurrentPage(1); }}
-              className="w-full min-h-[44px] sm:min-h-[40px] px-3 py-2 text-sm font-medium text-foreground bg-card hover:bg-accent border border-border rounded-lg transition-colors"
+              className="w-full lg:w-auto min-h-[44px] sm:min-h-[40px] px-4 py-2 text-sm font-medium text-foreground bg-card hover:bg-accent border border-border rounded-lg transition-colors"
             >
               Clear Filters
             </button>
@@ -434,9 +435,6 @@ const MembersPage = () => {
 
         <p className="text-xs sm:text-sm text-muted-foreground tabular-nums">
           Showing <strong className="text-foreground">{members.length}</strong> of <strong className="text-foreground">{totalMembers}</strong> members.
-          {filteredMembers.length !== members.length && (
-            <> <strong className="text-foreground">{filteredMembers.length}</strong> match your filters.</>
-          )}
         </p>
       </div>
 
@@ -507,7 +505,7 @@ const MembersPage = () => {
                     >
                       <MessageCircle className="w-4 h-4 text-primary" aria-hidden="true" /> Message
                     </button>
-                    {isAdmin && member.status === userStatusTypes?.ACTIVE && (
+                    {isAdmin && member.status !== userStatusTypes.DELETED && (
                       <button
                         type="button"
                         onClick={() => handleEdit(member.id)}

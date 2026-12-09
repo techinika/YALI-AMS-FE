@@ -3,6 +3,7 @@ import Tracks from "../Data/Tracks";
 import WorkingSector from "../Data/WorkingSector";
 import NotificationSetup from "../Data/NotificationSetup";
 import { OnlyAdmin } from "../Other/AccessDashboard";
+import { PageHeader } from "../parts/PageHeader";
 
 const sections = [
   {
@@ -33,16 +34,14 @@ const sections = [
 
 export default function DataPage() {
   return (
-    <div className="flex flex-col gap-8">
-      <header>
-        <h1 className="text-2xl font-bold tracking-tight text-foreground sm:text-3xl text-balance">Data management</h1>
-        <p className="mt-1 text-sm text-muted-foreground sm:text-base">
-          Manage the reference data and notification templates used across the application.
-        </p>
-      </header>
+    <div className="space-y-6">
+      <PageHeader
+        title="Data management"
+        description="Manage the reference data and notification templates used across the application."
+      />
 
       <OnlyAdmin>
-        <div className="flex flex-col gap-8">
+        <div className="space-y-6">
           {sections.map((section) => (
             <section key={section.id} aria-labelledby={section.id}>
               <div className="mb-3">

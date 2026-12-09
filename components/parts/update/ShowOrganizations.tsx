@@ -9,6 +9,7 @@ import ConfirmModal from "../models/confirmModal";
 import { useRouter } from "next/navigation";
 import OrganizationLinkModal from "../models/OrganizationLinkModal";
 import { removeUserOrganization } from "@/lib/data/organizations";
+import { useCurrentUser } from "@/lib/data/use-current-user";
 import { useQueryClient } from "@tanstack/react-query";
 
 export const ShowOrganizationToUpdate = ({
@@ -24,6 +25,8 @@ export const ShowOrganizationToUpdate = ({
 }) => {
   const router = useRouter();
   const queryClient = useQueryClient();
+  const { user } = useCurrentUser();
+  const isSelf = userId === user?.id;
   const initDeleteData = {
     orgId: "",
     userId: "",
@@ -152,7 +155,7 @@ export const ShowOrganizationToUpdate = ({
 
             <div className="flex flex-col">
               <span className="text-xs font-semibold text-muted-foreground mb-1">
-                Your Position
+                {isSelf ? "Your Position" : "Position / Role"}
               </span>
               <DisplayField text={org?.position} />
             </div>
@@ -161,7 +164,7 @@ export const ShowOrganizationToUpdate = ({
               <span className="text-xs font-semibold text-muted-foreground mb-1">
                 Website
               </span>
-              <DisplayField text={org?.website} />
+              <DisplayField text={org?.website} asLink />
             </div>
 
             <div className="flex flex-col">

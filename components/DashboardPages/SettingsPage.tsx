@@ -1,12 +1,13 @@
 "use client";
 
 import React, { useEffect, useState } from "react";
-import { Lock, Download, Trash2, ShieldCheck, KeyRound } from "lucide-react";
-import { ToggleSwitch } from "../ui/toggle-switch";
+import { Lock, Download, Trash2, ShieldCheck, KeyRound, LogOut, Mail } from "lucide-react";
 import { TailwindInput } from "../ui/TailInput";
 import { PageHeader } from "../parts/PageHeader";
 import { Button } from "../ui/Button";
 import { getSupabaseBrowserClient } from "@/lib/data/client";
+import { signOut } from "@/lib/data/auth";
+import { useCurrentUser } from "@/lib/data/use-current-user";
 import { PROFILE_LIST_SELECT } from "@/lib/data/profiles";
 import { toastSuccess, toastError } from "@/lib/toast";
 import Link from "next/link";
@@ -14,23 +15,63 @@ import { useRouter } from "next/navigation";
 import { useQueryClient } from "@tanstack/react-query";
 
 const AccountSecurity = () => {
+  const { user, role } = useCurrentUser();
+  const router = useRouter();
+  const qc = useQueryClient();
+  const [signingOut, setSigningOut] = useState(false);
+
+  const handleSignOut = async () => {
+    setSigningOut(true);
+    try {
+      await signOut();
+      qc.clear();
+      router.push("/");
+      router.refresh();
+    } catch {
+      toastError("Failed to sign out. Please try again.");
+      setSigningOut(false);
+    }
+  };
+
   return (
     <div className="space-y-6">
       <section className="space-y-4">
         <h2 className="text-lg sm:text-xl font-semibold text-foreground flex items-center gap-2">
           <Lock className="w-5 h-5 text-primary" aria-hidden="true" />
-          Security
+          Account &amp; Session
         </h2>
-        <div className="bg-muted/40 border border-border p-4 rounded-xl">
-          <ToggleSwitch
-            labelText="Two-Factor Authentication (2FA)"
-            checked={false}
-            onChange={() => {}}
-            disabled
-          />
-          <p className="text-xs text-muted-foreground pt-2">
-            Two-factor authentication is coming soon.
-          </p>
+        <div className="rounded-xl border border-border bg-muted/30 p-4 space-y-3">
+          <div className="flex items-start gap-3">
+            <Mail className="w-4 h-4 text-primary mt-0.5 shrink-0" aria-hidden="true" />
+            <div className="min-w-0">
+              <p className="text-xs font-medium text-muted-foreground">Signed-in email</p>
+              <p className="text-sm font-semibold text-foreground truncate">{user?.email || "Unavailable"}</p>
+            </div>
+          </div>
+          <div className="flex flex-wrap items-center justify-between gap-3 border-t border-border pt-3">
+            <div>
+              <p className="text-sm font-medium text-foreground">Role: <span className="capitalize">{role || "member"}</span></p>
+              <p className="text-xs text-muted-foreground">Update your password regularly or sign out on shared devices.</p>
+            </div>
+            <div className="flex flex-wrap gap-2 w-full sm:w-auto">
+              <Link
+                href="/dashboard/change-password"
+                className="inline-flex min-h-[40px] flex-1 sm:flex-initial items-center justify-center rounded-lg border border-border bg-card px-3.5 py-2 text-xs font-semibold text-foreground hover:bg-accent"
+              >
+                Change password
+              </Link>
+              <Button
+                size="md"
+                variant="outline"
+                icon={LogOut}
+                onClick={handleSignOut}
+                disabled={signingOut}
+                className="flex-1 sm:flex-initial"
+              >
+                {signingOut ? "Signing out..." : "Sign out"}
+              </Button>
+            </div>
+          </div>
         </div>
       </section>
     </div>
@@ -67,15 +108,33 @@ const DeleteAccountModal = ({
     try {
       const supabase = getSupabaseBrowserClient();
       const { data } = await supabase.auth.getUser();
+      const userId = data.user?.id;
       const email = data.user?.email?.toLowerCase();
-      const first = (data.user?.user_metadata?.first_name as string | undefined)?.toLowerCase();
-      if (email !== confirmEmail.trim().toLowerCase() || first !== confirmFirstName.trim().toLowerCase()) {
+      let profileFirstName = (data.user?.user_metadata?.first_name as string | undefined)?.trim();
+
+      if (userId) {
+        const { data: profileRow } = await supabase
+          .from("profiles")
+          .select("first_name")
+          .eq("id", userId)
+          .maybeSingle();
+        if (profileRow?.first_name) {
+          profileFirstName = String(profileRow.first_name).trim();
+        }
+      }
+
+      if (
+        !email ||
+        !profileFirstName ||
+        email !== confirmEmail.trim().toLowerCase() ||
+        profileFirstName.toLowerCase() !== confirmFirstName.trim().toLowerCase()
+      ) {
         toastError("Confirmation details do not match your account.");
         return;
       }
       const { error } = await supabase.rpc("delete_own_account");
       if (error) throw error;
-      await supabase.auth.signOut();
+      await signOut();
       qc.clear();
       toastSuccess("Your account has been deleted.");
       onClose();
@@ -248,7 +307,7 @@ export default function SettingsPage() {
   const [activeTab, setActiveTab] = useState(settingsTabs[0].id);
   const ActiveComponent = settingsTabs.find((tab) => tab.id === activeTab)?.component || AccountSecurity;
   return (
-    <div className="space-y-5">
+    <div className="space-y-6">
       <PageHeader
         title="Settings"
         description="Manage your account preferences and privacy."
@@ -257,7 +316,7 @@ export default function SettingsPage() {
         loading={false}
         disabled={true}
       />
-      <div className="bg-card border border-border rounded-xl overflow-hidden flex flex-col md:flex-row min-h-[60vh]">
+      <div className="bg-card border border-border rounded-xl overflow-hidden flex flex-col md:flex-row min-h-[480px] md:min-h-[65vh]">
         <nav aria-label="Settings sections" className="md:w-64 p-3 sm:p-4 border-b md:border-b-0 md:border-r border-border bg-muted/30 shrink-0">
           <div className="flex md:flex-col gap-1.5 overflow-x-auto md:overflow-x-visible" role="tablist">
             {settingsTabs.map((tab) => {

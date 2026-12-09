@@ -84,25 +84,25 @@ export const Personal = ({ user }: { user: Member }) => {
         <span className="text-xs font-semibold text-muted-foreground mb-1">
           Facebook Account
         </span>
-        <DisplayField text={user?.facebook ? user?.facebook : "---"} />
+        <DisplayField text={user?.facebook || undefined} asLink />
       </div>
       <div className="flex flex-col">
         <span className="text-xs font-semibold text-muted-foreground mb-1">
           Instagram Account
         </span>
-        <DisplayField text={user?.instagram ? user?.instagram : "---"} />
+        <DisplayField text={user?.instagram || undefined} asLink />
       </div>
       <div className="flex flex-col">
         <span className="text-xs font-semibold text-muted-foreground mb-1">
           LinkedIn Account
         </span>
-        <DisplayField text={user?.linkedin ? user?.linkedin : "---"} />
+        <DisplayField text={user?.linkedin || undefined} asLink />
       </div>
       <div className="flex flex-col">
         <span className="text-xs font-semibold text-muted-foreground mb-1">
           Twitter Account
         </span>
-        <DisplayField text={user?.twitter ? user?.twitter : "---"} />
+        <DisplayField text={user?.twitter || undefined} asLink />
       </div>
     </div>
   );

@@ -7,6 +7,7 @@ import relativeTime from "dayjs/plugin/relativeTime";
 import { useRouter } from "next/navigation";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { listMyNotifications, markNotificationOpened } from "@/lib/data/notifications";
+import { stripHtmlToText } from "@/lib/notifications/format";
 
 dayjs.extend(relativeTime);
 
@@ -102,7 +103,7 @@ const NotificationBell = React.memo(() => {
                     <span className="mt-1.5 h-2 w-2 shrink-0 rounded-full bg-primary" />
                     <div className="min-w-0 flex-1">
                       <p className="truncate text-xs font-bold text-foreground">{noti.title}</p>
-                      <p className="mt-0.5 line-clamp-2 text-[11px] text-muted-foreground">{noti.message}</p>
+                      <p className="mt-0.5 line-clamp-2 text-[11px] text-muted-foreground">{stripHtmlToText(noti.message)}</p>
                       <p className="mt-1 text-[10px] text-muted-foreground">{dayjs(noti.created_at).fromNow()}</p>
                     </div>
                   </div>

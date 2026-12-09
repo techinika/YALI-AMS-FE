@@ -1,6 +1,7 @@
 "use client";
 
 import { ModalButton } from "@/components/ui/modal-button";
+import { AutoSaveStatus } from "@/components/parts/AutoSaveStatus";
 import { toastError, toastSuccess } from "@/lib/toast";
 import { useRouter } from "next/navigation";
 import React, { useEffect, useState } from "react";
@@ -9,6 +10,7 @@ import { X } from "lucide-react";
 import LinkOrganization from "../update/LinkOrganization";
 import { associateUserToOrganization } from "@/lib/data/organizations";
 import { useQueryClient } from "@tanstack/react-query";
+import { readStoredDraft, useFormAutoSave } from "@/lib/hooks/use-form-autosave";
 
 type Organization = {
   id: string;
@@ -21,6 +23,12 @@ interface OrganizationLinkModalProps {
   userId: string;
 }
 
+const emptyLinkForm = {
+  orgId: "",
+  relation: "",
+  position: "",
+};
+
 export default function OrganizationLinkModal({
   closeModal,
   organizations = [],
@@ -28,13 +36,29 @@ export default function OrganizationLinkModal({
 }: OrganizationLinkModalProps) {
   const router = useRouter();
   const queryClient = useQueryClient();
-  const [formData, setFormData] = useState({
-    orgId: "",
-    relation: "",
-    position: "",
-  });
+  const [formData, setFormData] = useState(emptyLinkForm);
   const [saving, setSaving] = useState(false);
   const [query, setQuery] = useState("");
+  const [hydrated, setHydrated] = useState(false);
+
+  const draftKey = userId ? `yali.draft.link-org.${userId}` : null;
+  const { lastSavedAt, hasDraft, restoredFromDraft, markRestored, clearDraft } = useFormAutoSave({
+    storageKey: draftKey,
+    values: formData,
+    baseline: emptyLinkForm,
+    enabled: Boolean(draftKey) && hydrated,
+    hasContent: (v) => Boolean(v.orgId || v.relation || v.position.trim()),
+  });
+
+  useEffect(() => {
+    if (!draftKey) return;
+    const stored = readStoredDraft<Partial<typeof emptyLinkForm>>(draftKey);
+    if (stored?.data && (stored.data.orgId || stored.data.relation || stored.data.position?.trim())) {
+      setFormData({ ...emptyLinkForm, ...stored.data });
+      markRestored(true);
+    }
+    setHydrated(true);
+  }, [draftKey, markRestored]);
 
   useEffect(() => {
     const handler = (e: KeyboardEvent) => {
@@ -70,6 +94,7 @@ export default function OrganizationLinkModal({
       });
       if (error) throw error;
 
+      clearDraft();
       toastSuccess("Organization linked successfully!");
       await queryClient.invalidateQueries({ queryKey: ["user-organizations", userId] });
       await queryClient.invalidateQueries({ queryKey: ["organizations"] });
@@ -116,7 +141,17 @@ export default function OrganizationLinkModal({
           </button>
         </div>
 
-        <div className="flex-1 overflow-y-auto px-5 sm:px-6 py-4">
+        <div className="flex-1 overflow-y-auto px-5 sm:px-6 py-4 space-y-3">
+          <AutoSaveStatus
+            lastSavedAt={lastSavedAt}
+            hasDraft={hasDraft}
+            restoredFromDraft={restoredFromDraft}
+            compact
+            onDiscard={() => {
+              clearDraft();
+              setFormData(emptyLinkForm);
+            }}
+          />
           <div className="border border-border rounded-xl bg-muted/30">
             <LinkOrganization
               filtered={filtered}

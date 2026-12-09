@@ -5,9 +5,12 @@ import { createServer } from "@/lib/supabase/server";
 import {
   cosineSimilarity,
   embedTexts768,
+  GEMINI_EMBEDDING_MODEL,
+  GEMINI_TEXT_MODEL,
   GeminiApiError,
   generateStructuredJson,
 } from "@/lib/ai/gemini";
+import { checkAiRateLimit, getRateLimitClientKey } from "@/lib/ai/rate-limit";
 
 const STOP_WORDS = new Set([
   "and",
@@ -80,6 +83,7 @@ type ProfileCandidate = {
   cohort_id: number | null;
   district_id: string | null;
   sector_id: string | null;
+  embedding?: unknown;
   track?: { name: string | null } | null;
   cohort?: { name: string | null } | null;
   district?: { name: string | null } | null;
@@ -97,6 +101,23 @@ type MatchExplanationResponse = {
   memberReasons: Array<{ id: string; reason: string }>;
   groupReasons: Array<{ id: string; reason: string }>;
 };
+
+function formatVectorLiteral(values: number[]): string {
+  return `[${values.map((v) => (Number.isFinite(v) ? v.toFixed(6) : "0")).join(",")}]`;
+}
+
+function buildProfileText(c: ProfileCandidate): string {
+  return [
+    [c.first_name, c.last_name].filter(Boolean).join(" "),
+    c.track?.name ? `Track: ${c.track.name}` : "",
+    c.cohort?.name ? `Cohort: ${c.cohort.name}` : "",
+    c.district?.name ? `Location: ${c.district.name}` : "",
+    c.bio ? `Bio: ${c.bio}` : "",
+    c.search_text ? `Profile & Organizations: ${c.search_text}` : "",
+  ]
+    .filter(Boolean)
+    .join(". ");
+}
 
 export async function POST(req: Request) {
   try {
@@ -132,6 +153,17 @@ export async function POST(req: Request) {
       currentUserId = user.id;
     }
 
+    const rate = checkAiRateLimit("matchmaking", getRateLimitClientKey(req, currentUserId), {
+      limit: 8,
+      windowMs: 60_000,
+    });
+    if (!rate.allowed) {
+      return NextResponse.json(
+        { error: "Too many matchmaking requests. Please wait a moment and try again." },
+        { status: 429, headers: { "Retry-After": String(rate.retryAfterSec) } }
+      );
+    }
+
     const dbClient =
       isSupabaseConfigured && serviceRoleKey && supabaseUrl
         ? createSupabaseAdmin(supabaseUrl, serviceRoleKey, {
@@ -146,12 +178,17 @@ export async function POST(req: Request) {
       .filter(Boolean)
       .join("\n");
 
+    // Generate query embedding first so we can run HNSW vector similarity search across all profiles.
+    const [queryEmbedding = []] = await embedTexts768([queryText]);
+    const queryVectorLiteral = queryEmbedding.length === 768 ? formatVectorLiteral(queryEmbedding) : null;
+
     let myProfile: Partial<ProfileCandidate> | null = null;
     let rawCandidates: ProfileCandidate[] = [];
     let rawGroups: GroupCandidate[] = [];
+    const vectorHitsById = new Map<string, number>();
 
     if (isSupabaseConfigured && currentUserId) {
-      const [myRes, candRes, groupRes] = await Promise.all([
+      const [myRes, candRes, groupRes, vectorRes] = await Promise.all([
         dbClient
           .from("profiles")
           .select("id, first_name, last_name, bio, search_text, track_id, cohort_id, district_id, sector_id")
@@ -160,7 +197,7 @@ export async function POST(req: Request) {
         dbClient
           .from("profiles")
           .select(
-            `id, first_name, last_name, avatar_path, bio, search_text, track_id, cohort_id, district_id, sector_id,
+            `id, first_name, last_name, avatar_path, bio, search_text, track_id, cohort_id, district_id, sector_id, embedding,
              track:tracks(name),
              cohort:cohorts(name),
              district:districts!profiles_district_id_fkey(name)`
@@ -174,16 +211,34 @@ export async function POST(req: Request) {
           .select("id, name, description, interests")
           .eq("type", "group")
           .limit(120),
+        queryVectorLiteral
+          ? dbClient.rpc("match_profiles_by_embedding", {
+              query_embedding: queryVectorLiteral as unknown as string,
+              exclude_user_id: currentUserId,
+              match_count: 24,
+            })
+          : Promise.resolve({ data: [], error: null }),
       ]);
 
       myProfile = (myRes.data as Partial<ProfileCandidate> | null) ?? null;
       rawCandidates = ((candRes.data ?? []) as unknown) as ProfileCandidate[];
       rawGroups = ((groupRes.data ?? []) as unknown) as GroupCandidate[];
+
+      const vectorRows = ((vectorRes?.data ?? []) as unknown) as Array<ProfileCandidate & { similarity?: number }>;
+      const knownIds = new Set(rawCandidates.map((c) => c.id));
+      for (const row of vectorRows) {
+        if (typeof row.similarity === "number") {
+          vectorHitsById.set(row.id, row.similarity);
+        }
+        if (!knownIds.has(row.id)) {
+          rawCandidates.push(row);
+          knownIds.add(row.id);
+        }
+      }
     }
 
     const interestTerms = Array.from(new Set([...interests.flatMap(tokenize), ...tokenize(description)]));
 
-    // Pre-rank candidates with lexical + structured signals, keeping a diverse pool for semantic embedding.
     const preScoredCandidates = rawCandidates.map((c) => {
       const haystack = [
         c.search_text ?? "",
@@ -220,16 +275,12 @@ export async function POST(req: Request) {
         sharedSignals.push(`same district (${c.district?.name ?? "district"})`);
       }
 
-      const profileText = [
-        [c.first_name, c.last_name].filter(Boolean).join(" "),
-        c.track?.name ? `Track: ${c.track.name}` : "",
-        c.cohort?.name ? `Cohort: ${c.cohort.name}` : "",
-        c.district?.name ? `Location: ${c.district.name}` : "",
-        c.bio ? `Bio: ${c.bio}` : "",
-        c.search_text ? `Profile & Organizations: ${c.search_text}` : "",
-      ]
-        .filter(Boolean)
-        .join(". ");
+      const vectorSimilarity = vectorHitsById.get(c.id) ?? 0;
+      if (vectorSimilarity >= 0.45 && lexicalHits.length === 0) {
+        sharedSignals.push("semantic profile alignment");
+      }
+
+      const profileText = buildProfileText(c);
 
       return {
         candidate: c,
@@ -237,13 +288,27 @@ export async function POST(req: Request) {
         structuredBonus,
         sharedSignals,
         profileText,
-        preScore: lexicalHits.length * 25 + structuredBonus,
+        vectorSimilarity,
+        preScore: lexicalHits.length * 25 + structuredBonus + vectorSimilarity * 50,
       };
     });
 
-    const candidatePool = [...preScoredCandidates]
-      .sort((a, b) => b.preScore - a.preScore)
-      .slice(0, 24);
+    // Combine top vector hits + top lexical/structured hits + unembedded profiles so synonyms aren't pruned.
+    const sortedByPre = [...preScoredCandidates].sort((a, b) => b.preScore - a.preScore);
+    const vectorTop = [...preScoredCandidates]
+      .filter((c) => c.vectorSimilarity > 0)
+      .sort((a, b) => b.vectorSimilarity - a.vectorSimilarity)
+      .slice(0, 12);
+    const unembeddedSample = preScoredCandidates.filter((c) => !c.candidate.embedding).slice(0, 8);
+
+    const poolMap = new Map<string, (typeof preScoredCandidates)[number]>();
+    for (const entry of [...vectorTop, ...sortedByPre.slice(0, 20), ...unembeddedSample]) {
+      if (!poolMap.has(entry.candidate.id)) {
+        poolMap.set(entry.candidate.id, entry);
+      }
+      if (poolMap.size >= 28) break;
+    }
+    const candidatePool = Array.from(poolMap.values());
 
     const preScoredGroups = rawGroups.map((g) => {
       const groupTags = Array.isArray(g.interests) ? g.interests : [];
@@ -274,21 +339,44 @@ export async function POST(req: Request) {
       .sort((a, b) => b.preScore - a.preScore)
       .slice(0, 10);
 
-    // Generate 768-dim Gemini embeddings for the query + candidate profiles + candidate groups in one batch.
+    // Embed only candidates without an HNSW score + all candidate groups in one batch.
+    const candidatesNeedingEmbed = candidatePool.filter((c) => c.vectorSimilarity === 0);
     const textsToEmbed = [
-      queryText,
-      ...candidatePool.map((c) => c.profileText),
+      ...candidatesNeedingEmbed.map((c) => c.profileText),
       ...groupPool.map((g) => g.groupText),
     ];
-    const embeddings = await embedTexts768(textsToEmbed);
-    const queryEmbedding = embeddings[0] ?? [];
-    const candidateEmbeddings = embeddings.slice(1, 1 + candidatePool.length);
-    const groupEmbeddings = embeddings.slice(1 + candidatePool.length);
 
-    // Persist caller's query vector for vector index parity if DB is available.
+    const batchEmbeddings = textsToEmbed.length > 0 ? await embedTexts768(textsToEmbed) : [];
+    const candEmbeddingById = new Map<string, number[]>();
+    candidatesNeedingEmbed.forEach((c, idx) => {
+      const vec = batchEmbeddings[idx];
+      if (vec?.length) candEmbeddingById.set(c.candidate.id, vec);
+    });
+    const groupEmbeddings = batchEmbeddings.slice(candidatesNeedingEmbed.length);
+
+    // Warm stored profile embeddings lazily so future HNSW vector searches cover more alumni.
+    if (isSupabaseConfigured && serviceRoleKey && candEmbeddingById.size > 0) {
+      const toPersist = Array.from(candEmbeddingById.entries()).slice(0, 10);
+      void Promise.allSettled(
+        toPersist.map(([profileId, vec]) =>
+          dbClient
+            .from("profiles")
+            .update({ embedding: formatVectorLiteral(vec) } as never)
+            .eq("id", profileId)
+            .is("embedding", null)
+        )
+      );
+    }
+
     const scoredMembers = candidatePool
-      .map((entry, idx) => {
-        const sim = cosineSimilarity(queryEmbedding, candidateEmbeddings[idx] ?? []);
+      .map((entry) => {
+        const vec = candEmbeddingById.get(entry.candidate.id);
+        const sim =
+          entry.vectorSimilarity > 0
+            ? entry.vectorSimilarity
+            : vec
+              ? cosineSimilarity(queryEmbedding, vec)
+              : 0;
         const semanticPoints = Math.max(0, (sim - 0.25) / 0.55) * 70;
         const score = Math.round(Math.min(100, Math.max(0, semanticPoints + entry.structuredBonus)));
         return {
@@ -317,7 +405,6 @@ export async function POST(req: Request) {
       .sort((a, b) => b.score - a.score)
       .slice(0, 6);
 
-    // Ask Gemini to write personalized, grounded explanations & overall summary.
     const aiPrompt = [
       `Caller request:`,
       `- Selected interests: ${interests.join(", ") || "None"}`,
@@ -432,7 +519,7 @@ export async function POST(req: Request) {
           description: description || null,
           status: "completed",
           ai_summary: finalSummary,
-          ai_notes: "gemini-embedding-2 + gemini-4-hydrogen",
+          ai_notes: `${GEMINI_EMBEDDING_MODEL} + ${GEMINI_TEXT_MODEL}`,
         } as never)
         .select("id")
         .maybeSingle();

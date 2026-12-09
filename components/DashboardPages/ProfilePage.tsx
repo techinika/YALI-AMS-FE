@@ -120,7 +120,7 @@ function ProfilePage() {
   const canEdit = isAdmin || !userId || userId === authUser?.id;
 
   return (
-    <div className="space-y-5">
+    <div className="space-y-6">
       {roleConfirmOpen && (
         <ConfirmModal
           title="Change Member Role"
@@ -185,7 +185,7 @@ function ProfilePage() {
                   role="tab"
                   aria-selected={index === activeTab}
                   onClick={() => setActiveTab(index)}
-                  className={`min-h-[44px] px-4 py-3 text-sm font-medium border-b-2 transition-colors cursor-pointer ${
+                  className={`inline-flex min-h-[44px] shrink-0 items-center whitespace-nowrap px-4 py-3 text-sm font-medium border-b-2 transition-colors cursor-pointer ${
                     index === activeTab
                       ? "text-primary border-primary font-semibold"
                       : "border-transparent text-muted-foreground hover:text-foreground hover:border-border"

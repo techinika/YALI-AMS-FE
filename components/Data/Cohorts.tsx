@@ -1,11 +1,13 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import dayjs from "dayjs";
 import { Trash2 } from "lucide-react";
+import { AutoSaveStatus } from "../parts/AutoSaveStatus";
 import { CustomInputError } from "../ui/input-error";
 import { toastError, toastSuccess } from "@/lib/toast";
+import { readStoredDraft, useFormAutoSave } from "@/lib/hooks/use-form-autosave";
 import {
   createCohort,
   deleteCohort,
@@ -13,11 +15,34 @@ import {
   listCohortsAdmin,
 } from "@/lib/data/reference-admin";
 
+const COHORT_DRAFT_KEY = "yali.draft.data.cohort";
+const emptyCohortDraft = { name: "", description: "" };
+
 export default function Cohorts() {
   const qc = useQueryClient();
   const [name, setName] = useState("");
   const [description, setDescription] = useState("");
   const [errors, setErrors] = useState<{ name?: string; description?: string }>({});
+  const [hydrated, setHydrated] = useState(false);
+
+  const draftValues = useMemo(() => ({ name, description }), [name, description]);
+  const { lastSavedAt, hasDraft, restoredFromDraft, markRestored, clearDraft } = useFormAutoSave({
+    storageKey: COHORT_DRAFT_KEY,
+    values: draftValues,
+    baseline: emptyCohortDraft,
+    enabled: hydrated,
+    hasContent: (v) => v.name.trim().length > 0 || v.description.trim().length > 0,
+  });
+
+  useEffect(() => {
+    const stored = readStoredDraft<{ name?: string; description?: string }>(COHORT_DRAFT_KEY);
+    if (stored?.data && (stored.data.name?.trim() || stored.data.description?.trim())) {
+      setName(stored.data.name ?? "");
+      setDescription(stored.data.description ?? "");
+      markRestored(true);
+    }
+    setHydrated(true);
+  }, [markRestored]);
 
   const { data: cohorts = [], isLoading, isError } = useQuery({
     queryKey: ["admin", "cohorts"],
@@ -31,6 +56,7 @@ export default function Cohorts() {
   const create = useMutation({
     mutationFn: createCohort,
     onSuccess: async () => {
+      clearDraft();
       setName("");
       setDescription("");
       setErrors({});
@@ -62,13 +88,26 @@ export default function Cohorts() {
   };
 
   return (
-    <div className="rounded-xl border border-border bg-card p-4 sm:p-5">
+    <div className="rounded-xl border border-border bg-card p-5 sm:p-6">
       <div className="flex flex-col gap-5 lg:flex-row">
         <section aria-labelledby="add-cohort" className="h-fit rounded-xl border border-border bg-background p-4 sm:p-5 lg:w-1/3">
           <h2 id="add-cohort" className="mb-4 border-b border-border pb-2 text-base font-semibold text-foreground">
             Add cohort
           </h2>
           <form onSubmit={handleSubmit} className="space-y-4" noValidate>
+            <AutoSaveStatus
+              lastSavedAt={lastSavedAt}
+              hasDraft={hasDraft}
+              restoredFromDraft={restoredFromDraft}
+              compact
+              className="border-b border-border pb-2"
+              onDiscard={() => {
+                clearDraft();
+                setName("");
+                setDescription("");
+                setErrors({});
+              }}
+            />
             <div>
               <label htmlFor="cohort-name" className="mb-1.5 block text-sm font-medium text-foreground">
                 Cohort name

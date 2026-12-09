@@ -1,7 +1,10 @@
 "use client";
 
-import React, { useState, useCallback } from "react";
+import React, { useEffect, useState, useCallback, useMemo } from "react";
 import { Upload } from "lucide-react";
+import { AutoSaveStatus } from "@/components/parts/AutoSaveStatus";
+import { RequiredProgress } from "@/components/parts/RequiredProgress";
+import { readStoredDraft, useFormAutoSave } from "@/lib/hooks/use-form-autosave";
 import { Country, ResidentDistrict } from "@/types/user";
 import { useQuery } from "@tanstack/react-query";
 import {
@@ -65,6 +68,11 @@ const initialValues: FormValues = {
   cohortId: "",
   stateId: "",
 };
+
+const ADD_MEMBER_DRAFT_KEY = "yali.draft.add-member";
+
+const hasMemberFormContent = (values: FormValues) =>
+  Object.values(values).some((val) => typeof val === "string" && val.trim().length > 0);
 
 const validate = (values: FormValues) => {
   const errors: FormErrors = {};
@@ -166,9 +174,74 @@ function AddPersonalInfo({
   const [formValues, setFormValues] = useState<FormValues>(initialValues);
   const [formErrors, setFormErrors] = useState<FormErrors>({});
   const [touched, setTouched] = useState<Record<string, boolean>>({});
+  const [hydrated, setHydrated] = useState(false);
+
+  const {
+    lastSavedAt,
+    hasDraft,
+    restoredFromDraft,
+    markRestored,
+    clearDraft,
+  } = useFormAutoSave<FormValues>({
+    storageKey: ADD_MEMBER_DRAFT_KEY,
+    values: formValues,
+    baseline: initialValues,
+    enabled: hydrated,
+    hasContent: hasMemberFormContent,
+  });
+
+  useEffect(() => {
+    const stored = readStoredDraft<Partial<FormValues>>(ADD_MEMBER_DRAFT_KEY);
+    if (stored?.data) {
+      const merged = { ...initialValues, ...stored.data };
+      if (hasMemberFormContent(merged)) {
+        setFormValues(merged);
+        markRestored(true);
+      }
+    }
+    setHydrated(true);
+  }, [markRestored]);
 
   const countryId = formValues.countryId;
   const districtId = formValues.districtId;
+
+  const requiredProgress = useMemo(() => {
+    const emailValid = /^[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}$/i.test(formValues.email.trim());
+    const items: Array<{ label: string; filled: boolean }> = [
+      { label: "First name", filled: formValues.firstName.trim().length > 0 },
+      { label: "Last name", filled: formValues.lastName.trim().length > 0 },
+      { label: "Valid email", filled: emailValid },
+      { label: "Gender", filled: Boolean(formValues.genderId) },
+      { label: "Resident country", filled: Boolean(formValues.countryId) },
+      { label: "Track", filled: Boolean(formValues.trackId) },
+    ];
+    if (formValues.countryId === "RW") {
+      items.push(
+        { label: "District", filled: Boolean(formValues.districtId) },
+        { label: "Sector", filled: Boolean(formValues.sectorId) }
+      );
+    } else if (formValues.countryId) {
+      items.push({ label: "State / province", filled: Boolean(formValues.stateId) });
+    } else {
+      items.push({ label: "Location region", filled: false });
+    }
+    const completed = items.filter((item) => item.filled).length;
+    return {
+      completed,
+      total: items.length,
+      missingLabels: items.filter((item) => !item.filled).map((item) => item.label),
+    };
+  }, [
+    formValues.firstName,
+    formValues.lastName,
+    formValues.email,
+    formValues.genderId,
+    formValues.countryId,
+    formValues.districtId,
+    formValues.sectorId,
+    formValues.stateId,
+    formValues.trackId,
+  ]);
 
   const { data: genders = [] } = useQuery({
     queryKey: ["ref", "genders"],
@@ -318,6 +391,7 @@ function AddPersonalInfo({
         avatar,
       });
 
+      clearDraft();
       setUserId(res.user.id);
       setSuccess("Member profile created successfully!");
       onSuccess({
@@ -335,7 +409,7 @@ function AddPersonalInfo({
   };
 
   return (
-    <div className="p-2 sm:p-4 space-y-5">
+    <div className="space-y-5">
       {success && <TailwindAlert severity="success">{success}</TailwindAlert>}
       {error && <TailwindAlert severity="error">{error}</TailwindAlert>}
 
@@ -381,7 +455,26 @@ function AddPersonalInfo({
         )}
       </div>
 
-      <form onSubmit={handleSubmit} className="space-y-4">
+      <form onSubmit={handleSubmit} className="space-y-5">
+        <AutoSaveStatus
+          lastSavedAt={lastSavedAt}
+          hasDraft={hasDraft}
+          restoredFromDraft={restoredFromDraft}
+          onDiscard={() => {
+            clearDraft();
+            setFormValues(initialValues);
+            setFormErrors({});
+            setTouched({});
+          }}
+        />
+        <RequiredProgress
+          label="Required member fields"
+          completed={requiredProgress.completed}
+          total={requiredProgress.total}
+          missingLabels={requiredProgress.missingLabels}
+          className="border-b border-border pb-4"
+        />
+
         <TailwindInput
           id="bio"
           label="Biography"

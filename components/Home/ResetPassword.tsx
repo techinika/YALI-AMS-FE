@@ -6,7 +6,7 @@ import { useEffect, useRef, useState } from "react";
 import { Eye, EyeOff, LoaderCircle } from "lucide-react";
 import { z } from "zod";
 import { getSupabaseBrowserClient } from "@/lib/data/client";
-import { updatePassword } from "@/lib/data/auth";
+import { signOut, updatePassword } from "@/lib/data/auth";
 
 const schema = z
   .object({
@@ -119,7 +119,7 @@ export default function ResetPassword() {
         setGeneralError("Could not update your password. The link may have expired. Please request a new one.");
         return;
       }
-      await supabase.auth.signOut();
+      await signOut();
       setSuccess(true);
     } catch {
       setGeneralError("An unexpected error occurred. Please try again.");

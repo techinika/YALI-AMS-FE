@@ -9,6 +9,13 @@ export type MembershipStatus =
   | "member_rejected"
   | "member_left";
 
+export type SenderProfile = {
+  id: string;
+  first_name: string | null;
+  last_name: string | null;
+  avatar_path: string | null;
+};
+
 export type ConversationSummary = {
   id: string;
   type: ConversationType;
@@ -19,7 +26,7 @@ export type ConversationSummary = {
   member_count: number;
   my_role: "member" | "admin" | null;
   my_status: MembershipStatus | null;
-  peer: { id: string; first_name: string | null; last_name: string | null; avatar_path: string | null } | null;
+  peer: SenderProfile | null;
   last_message: { content: string; created_at: string; sender_id: string } | null;
 };
 
@@ -29,13 +36,33 @@ export type ChatMessage = {
   sender_id: string;
   content: string;
   created_at: string;
-  sender: { id: string; first_name: string | null; last_name: string | null; avatar_path: string | null } | null;
+  sender: SenderProfile | null;
 };
 
 const MESSAGE_SELECT = `
   id, conversation_id, sender_id, content, created_at,
   sender:profiles!messages_sender_id_fkey(id, first_name, last_name, avatar_path)
 `;
+
+const senderProfileCache = new Map<string, SenderProfile>();
+
+export async function resolveSenderProfile(senderId: string): Promise<SenderProfile | null> {
+  if (!senderId) return null;
+  const cached = senderProfileCache.get(senderId);
+  if (cached) return cached;
+
+  const supabase = getSupabaseBrowserClient();
+  const { data } = await supabase
+    .from("profiles")
+    .select("id, first_name, last_name, avatar_path")
+    .eq("id", senderId)
+    .maybeSingle();
+
+  if (!data) return null;
+  const profile = data as SenderProfile;
+  senderProfileCache.set(senderId, profile);
+  return profile;
+}
 
 export async function listMyConversations() {
   const supabase = getSupabaseBrowserClient();
@@ -44,16 +71,35 @@ export async function listMyConversations() {
   return (data ?? []) as ConversationSummary[];
 }
 
-export async function listConversationMessages(conversationId: string, limit = 200) {
+export async function listConversationMessages(
+  conversationId: string,
+  optsOrLimit: number | { limit?: number; before?: string } = 50
+) {
+  const limit = typeof optsOrLimit === "number" ? optsOrLimit : (optsOrLimit.limit ?? 50);
+  const before = typeof optsOrLimit === "object" ? optsOrLimit.before : undefined;
+
   const supabase = getSupabaseBrowserClient();
-  const { data, error } = await supabase
+  let query = supabase
     .from("messages")
     .select(MESSAGE_SELECT)
     .eq("conversation_id", conversationId)
     .order("created_at", { ascending: false })
     .limit(limit);
+
+  if (before) {
+    query = query.lt("created_at", before);
+  }
+
+  const { data, error } = await query;
   if (error) throw error;
-  return ((data ?? []).reverse() as unknown) as ChatMessage[];
+
+  const rows = ((data ?? []).reverse() as unknown) as ChatMessage[];
+  for (const row of rows) {
+    if (row.sender?.id) {
+      senderProfileCache.set(row.sender.id, row.sender);
+    }
+  }
+  return rows;
 }
 
 export async function sendMessage(conversationId: string, content: string) {
@@ -70,7 +116,11 @@ export async function sendMessage(conversationId: string, content: string) {
     .select(MESSAGE_SELECT)
     .single();
   if (error) throw error;
-  return data as unknown as ChatMessage;
+  const msg = data as unknown as ChatMessage;
+  if (msg.sender?.id) {
+    senderProfileCache.set(msg.sender.id, msg.sender);
+  }
+  return msg;
 }
 
 export async function getOrCreateDirectConversation(otherUserId: string) {
@@ -137,7 +187,7 @@ export type GroupMember = {
   user_id: string;
   role: "member" | "admin";
   status: MembershipStatus;
-  profile: { id: string; first_name: string | null; last_name: string | null; avatar_path: string | null } | null;
+  profile: SenderProfile | null;
 };
 
 export async function listGroupMembers(conversationId: string) {
@@ -150,22 +200,32 @@ export async function listGroupMembers(conversationId: string) {
     .eq("conversation_id", conversationId)
     .order("created_at", { ascending: true });
   if (error) throw error;
-  return (data ?? []) as unknown as GroupMember[];
+  const members = (data ?? []) as unknown as GroupMember[];
+  for (const m of members) {
+    if (m.profile?.id) senderProfileCache.set(m.profile.id, m.profile);
+  }
+  return members;
 }
 
 export async function listProfilesByIds(ids: string[]) {
-  if (ids.length === 0) return new Map<string, { id: string; first_name: string | null; last_name: string | null; avatar_path: string | null }>();
+  if (ids.length === 0) return new Map<string, SenderProfile>();
   const supabase = getSupabaseBrowserClient();
   const { data, error } = await supabase
     .from("profiles")
     .select("id, first_name, last_name, avatar_path")
     .in("id", ids);
   if (error) throw error;
-  return new Map((data ?? []).map((p: any) => [p.id as string, p]));
+  const map = new Map<string, SenderProfile>();
+  for (const p of (data ?? []) as SenderProfile[]) {
+    senderProfileCache.set(p.id, p);
+    map.set(p.id, p);
+  }
+  return map;
 }
 
 /**
- * Subscribes to new messages in a conversation. Returns an unsubscribe function.
+ * Subscribes to new messages in a conversation, enriching sender profiles via cache
+ * so listeners do not need to refetch the entire message history on every message.
  */
 export function subscribeToConversation(conversationId: string, onMessage: (message: ChatMessage) => void) {
   const supabase = getSupabaseBrowserClient();
@@ -174,8 +234,10 @@ export function subscribeToConversation(conversationId: string, onMessage: (mess
     .on(
       "postgres_changes",
       { event: "INSERT", schema: "public", table: "messages", filter: `conversation_id=eq.${conversationId}` },
-      (payload) => {
-        onMessage(payload.new as ChatMessage);
+      async (payload) => {
+        const raw = payload.new as ChatMessage;
+        const sender = raw.sender ?? (await resolveSenderProfile(raw.sender_id).catch(() => null));
+        onMessage({ ...raw, sender });
       }
     )
     .subscribe();
