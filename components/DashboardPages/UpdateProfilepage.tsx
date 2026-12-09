@@ -406,7 +406,7 @@ export default function UpdateProfilePage() {
           <TailwindInput id="email" label="Email (managed by your account)" value={profile?.email ?? ""} onChange={() => {}} disabled helperText="Contact an administrator to change your login email." />
           <PhoneInputTailwind id="phoneNumber" label="Phone number" value={values.phoneNumber} onChange={update("phoneNumber")} error={!!errors.phoneNumber} helperText={errors.phoneNumber} />
           <PhoneInputTailwind id="whatsAppNumber" label="WhatsApp number" value={values.whatsAppNumber} onChange={update("whatsAppNumber")} error={!!errors.whatsAppNumber} helperText={errors.whatsAppNumber} />
-          <Combobox label="Gender" value={values.genderId} onChange={select("genderId")} options={genders.map(toOption)} placeholder="Select gender" />
+          <Combobox id="genderId" label="Gender" value={values.genderId} onChange={select("genderId")} options={genders.map(toOption)} placeholder="Select gender" />
           <Combobox id="countryId" label="Resident country" value={values.countryId} onChange={select("countryId")} options={countries.map(toOption)} error={errors.countryId} required />
           {values.countryId && values.countryId !== "RW" && (
             <Combobox id="stateId" label="State / province" value={values.stateId} onChange={select("stateId")} options={states.map(toOption)} error={errors.stateId} required />
@@ -417,8 +417,8 @@ export default function UpdateProfilePage() {
               <Combobox id="sectorId" label="Sector" value={values.sectorId} onChange={select("sectorId")} options={sectors.map(toOption)} error={errors.sectorId} required />
             </>
           )}
-          <Combobox label="Cohort" value={values.cohortId} onChange={select("cohortId")} options={cohorts.map(toOption)} placeholder="Select cohort" />
-          <Combobox label="Track" value={values.trackId} onChange={select("trackId")} options={tracks.map(toOption)} placeholder="Select track" />
+          <Combobox id="cohortId" label="Cohort" value={values.cohortId} onChange={select("cohortId")} options={cohorts.map(toOption)} placeholder="Select cohort" />
+          <Combobox id="trackId" label="Track" value={values.trackId} onChange={select("trackId")} options={tracks.map(toOption)} placeholder="Select track" />
           <TailwindInput id="nearestLandmark" label="Nearest landmark" value={values.nearestLandmark} onChange={update("nearestLandmark")} />
           <TailwindInput id="linkedin" label="LinkedIn URL" value={values.linkedin} onChange={update("linkedin")} error={!!errors.linkedin} helperText={errors.linkedin} />
           <TailwindInput id="twitter" label="X (Twitter) URL" value={values.twitter} onChange={update("twitter")} error={!!errors.twitter} helperText={errors.twitter} />
@@ -482,7 +482,12 @@ export default function UpdateProfilePage() {
             <div className="relative h-32 w-32 sm:h-36 sm:w-36">
               {imagePreview ? (
                 // eslint-disable-next-line @next/next/no-img-element
-                <img src={imagePreview} alt="Profile preview" className="h-full w-full rounded-full border border-border object-cover" />
+                <img
+                  src={imagePreview}
+                  alt="Profile preview"
+                  onError={() => setImagePreview(null)}
+                  className="h-full w-full rounded-full border border-border object-cover"
+                />
               ) : (
                 <div className="flex h-full w-full items-center justify-center rounded-full border border-dashed border-border bg-muted text-xs text-muted-foreground">No picture</div>
               )}

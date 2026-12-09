@@ -11,7 +11,16 @@ export async function GET(request: Request) {
     const supabase = await createServer();
     const { error } = await supabase.auth.exchangeCodeForSession(code);
     if (!error) {
-      return NextResponse.redirect(`${origin}${safeNext}`);
+      const response = NextResponse.redirect(`${origin}${safeNext}`);
+      if (safeNext.startsWith("/reset-password")) {
+        response.cookies.set("yali_recovery_flow", "1", {
+          path: "/reset-password",
+          maxAge: 900,
+          sameSite: "lax",
+          secure: origin.startsWith("https://"),
+        });
+      }
+      return response;
     }
   }
 

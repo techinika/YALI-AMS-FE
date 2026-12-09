@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useMemo } from "react";
+import React, { useEffect, useMemo, useState } from "react";
 import { User, MessageSquare, Clock, Bell, BarChart3, Trophy } from "lucide-react";
 import Link from "next/link";
 import { useQuery } from "@tanstack/react-query";
@@ -103,6 +103,40 @@ const ActivityTrendCard = ({
   );
 };
 
+const MemberAvatar = ({
+  avatarPath,
+  firstName,
+  lastName,
+}: {
+  avatarPath: string | null;
+  firstName: string;
+  lastName: string;
+}) => {
+  const [imgFailed, setImgFailed] = useState(false);
+
+  useEffect(() => {
+    setImgFailed(false);
+  }, [avatarPath]);
+
+  if (avatarPath && !imgFailed) {
+    return (
+      // eslint-disable-next-line @next/next/no-img-element
+      <img
+        src={avatarPath}
+        alt=""
+        onError={() => setImgFailed(true)}
+        className="h-9 w-9 rounded-full object-cover shrink-0"
+      />
+    );
+  }
+
+  return (
+    <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-primary/10 text-xs font-semibold text-primary">
+      {`${firstName.charAt(0)}${lastName.charAt(0)}`.toUpperCase() || "?"}
+    </span>
+  );
+};
+
 const TopMembersCard = ({
   members,
   loading,
@@ -127,14 +161,11 @@ const TopMembersCard = ({
           {members?.map((member, index) => (
             <li key={member.id} className="flex items-center gap-3">
               <span className="w-5 text-sm font-semibold text-muted-foreground tabular-nums">{index + 1}</span>
-              {member.avatarPath ? (
-                // eslint-disable-next-line @next/next/no-img-element
-                <img src={member.avatarPath} alt="" className="h-9 w-9 rounded-full object-cover shrink-0" />
-              ) : (
-                <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-primary/10 text-xs font-semibold text-primary">
-                  {`${member.firstName.charAt(0)}${member.lastName.charAt(0)}`}
-                </span>
-              )}
+              <MemberAvatar
+                avatarPath={member.avatarPath}
+                firstName={member.firstName}
+                lastName={member.lastName}
+              />
               <span className="min-w-0 flex-1 truncate text-sm font-medium text-foreground">
                 {[member.firstName, member.lastName].filter(Boolean).join(" ")}
               </span>

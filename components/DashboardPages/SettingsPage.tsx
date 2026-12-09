@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useEffect, useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import { Lock, Download, Trash2, ShieldCheck, KeyRound, LogOut, Mail } from "lucide-react";
 import { TailwindInput } from "../ui/TailInput";
 import { PageHeader } from "../parts/PageHeader";
@@ -9,6 +9,7 @@ import { getSupabaseBrowserClient } from "@/lib/data/client";
 import { signOut } from "@/lib/data/auth";
 import { useCurrentUser } from "@/lib/data/use-current-user";
 import { PROFILE_LIST_SELECT } from "@/lib/data/profiles";
+import { useModalAccessibility } from "@/lib/hooks/use-modal-a11y";
 import { toastSuccess, toastError } from "@/lib/toast";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
@@ -84,33 +85,62 @@ const DeleteAccountModal = ({
   onClose: () => void;
 }) => {
   const [confirmEmail, setConfirmEmail] = useState("");
-  const [confirmFirstName, setConfirmFirstName] = useState("");
+  const [confirmToken, setConfirmToken] = useState("");
   const [isLoading, setIsLoading] = useState(false);
+  const [expectedFirstName, setExpectedFirstName] = useState<string | null>(null);
+  const [profileChecked, setProfileChecked] = useState(false);
+  const dialogRef = useRef<HTMLDivElement>(null);
   const router = useRouter();
   const qc = useQueryClient();
 
+  useModalAccessibility(true, dialogRef, onClose, isLoading);
+
   useEffect(() => {
-    const handler = (e: KeyboardEvent) => {
-      if (e.key === "Escape" && !isLoading) onClose();
+    let active = true;
+    const loadProfileFirstName = async () => {
+      try {
+        const supabase = getSupabaseBrowserClient();
+        const { data } = await supabase.auth.getUser();
+        const userId = data.user?.id;
+        let firstName = (data.user?.user_metadata?.first_name as string | undefined)?.trim() || "";
+        if (userId) {
+          const { data: profileRow } = await supabase
+            .from("profiles")
+            .select("first_name")
+            .eq("id", userId)
+            .maybeSingle();
+          if (profileRow?.first_name) {
+            firstName = String(profileRow.first_name).trim();
+          }
+        }
+        if (active) {
+          setExpectedFirstName(firstName || null);
+          setProfileChecked(true);
+        }
+      } catch {
+        if (active) {
+          setExpectedFirstName(null);
+          setProfileChecked(true);
+        }
+      }
     };
-    const prevOverflow = document.body.style.overflow;
-    document.body.style.overflow = "hidden";
-    window.addEventListener("keydown", handler);
+    loadProfileFirstName();
     return () => {
-      document.body.style.overflow = prevOverflow;
-      window.removeEventListener("keydown", handler);
+      active = false;
     };
-  }, [isLoading, onClose]);
+  }, []);
+
+  const requiresFirstName = !profileChecked || Boolean(expectedFirstName);
 
   const handleDelete = async () => {
-    if (!confirmEmail.trim() || !confirmFirstName.trim()) return;
+    if (!confirmEmail.trim() || !confirmToken.trim()) return;
     setIsLoading(true);
     try {
       const supabase = getSupabaseBrowserClient();
       const { data } = await supabase.auth.getUser();
       const userId = data.user?.id;
       const email = data.user?.email?.toLowerCase();
-      let profileFirstName = (data.user?.user_metadata?.first_name as string | undefined)?.trim();
+      let profileFirstName = (data.user?.user_metadata?.first_name as string | undefined)?.trim() || "";
 
       if (userId) {
         const { data: profileRow } = await supabase
@@ -123,12 +153,12 @@ const DeleteAccountModal = ({
         }
       }
 
-      if (
-        !email ||
-        !profileFirstName ||
-        email !== confirmEmail.trim().toLowerCase() ||
-        profileFirstName.toLowerCase() !== confirmFirstName.trim().toLowerCase()
-      ) {
+      const emailMatches = Boolean(email) && email === confirmEmail.trim().toLowerCase();
+      const secondFactorMatches = profileFirstName
+        ? profileFirstName.toLowerCase() === confirmToken.trim().toLowerCase()
+        : confirmToken.trim().toUpperCase() === "DELETE";
+
+      if (!emailMatches || !secondFactorMatches) {
         toastError("Confirmation details do not match your account.");
         return;
       }
@@ -156,7 +186,9 @@ const DeleteAccountModal = ({
       onClick={() => !isLoading && onClose()}
     >
       <div
-        className="relative w-full sm:max-w-lg max-h-[90dvh] overflow-y-auto rounded-t-2xl sm:rounded-2xl border border-border bg-card p-5 sm:p-6 shadow-xl"
+        ref={dialogRef}
+        tabIndex={-1}
+        className="relative w-full sm:max-w-lg max-h-[90dvh] overflow-y-auto rounded-t-2xl sm:rounded-2xl border border-border bg-card p-5 sm:p-6 shadow-xl outline-none"
         onClick={(e) => e.stopPropagation()}
       >
         <h3 id="delete-account-title" className="flex items-center gap-2 text-lg font-bold text-red-700">
@@ -164,15 +196,42 @@ const DeleteAccountModal = ({
           Delete account &amp; all data
         </h3>
         <p className="mt-2 text-sm text-muted-foreground">
-          Type your <strong className="text-foreground">email address</strong> and <strong className="text-foreground">first name</strong> to confirm.
+          {requiresFirstName ? (
+            <>
+              Type your <strong className="text-foreground">email address</strong> and{" "}
+              <strong className="text-foreground">first name</strong> to confirm.
+            </>
+          ) : (
+            <>
+              Type your <strong className="text-foreground">email address</strong> and the word{" "}
+              <strong className="text-foreground">DELETE</strong> to confirm.
+            </>
+          )}
         </p>
         <div className="mt-4 space-y-3">
-          <TailwindInput label="Your email address" type="email" value={confirmEmail} onChange={(e) => setConfirmEmail(e.target.value)} placeholder="Email address" />
-          <TailwindInput label="Your first name" type="text" value={confirmFirstName} onChange={(e) => setConfirmFirstName(e.target.value)} placeholder="First name" />
+          <TailwindInput
+            label="Your email address"
+            type="email"
+            value={confirmEmail}
+            onChange={(e) => setConfirmEmail(e.target.value)}
+            placeholder="Email address"
+          />
+          <TailwindInput
+            label={requiresFirstName ? "Your first name" : "Type DELETE to confirm"}
+            type="text"
+            value={confirmToken}
+            onChange={(e) => setConfirmToken(e.target.value)}
+            placeholder={requiresFirstName ? "First name" : "DELETE"}
+          />
         </div>
         <div className="mt-6 flex flex-col-reverse sm:flex-row sm:justify-end gap-2.5">
           <Button variant="outline" size="md" onClick={onClose} disabled={isLoading}>Cancel</Button>
-          <Button size="md" variant="danger" onClick={handleDelete} disabled={isLoading}>
+          <Button
+            size="md"
+            variant="danger"
+            onClick={handleDelete}
+            disabled={isLoading || !confirmEmail.trim() || !confirmToken.trim()}
+          >
             {isLoading ? "Processing..." : "Confirm"}
           </Button>
         </div>

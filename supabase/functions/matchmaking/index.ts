@@ -5,16 +5,53 @@
 
 import { createClient } from "npm:@supabase/supabase-js@2";
 
-const corsHeaders = {
-  "Access-Control-Allow-Origin": "*",
-  "Access-Control-Allow-Headers": "authorization, x-client-info, apikey, content-type",
-  "Access-Control-Allow-Methods": "POST, OPTIONS",
-};
+function parseAllowedOrigins(): string[] {
+  const candidates = [
+    Deno.env.get("APP_URL"),
+    Deno.env.get("SITE_URL"),
+    Deno.env.get("NEXT_PUBLIC_SITE_URL"),
+    ...(Deno.env.get("ALLOWED_ORIGINS")?.split(",") ?? []),
+  ];
+  return candidates
+    .map((value) => (value ?? "").trim().replace(/\/+$/, ""))
+    .filter((value) => /^https?:\/\//i.test(value));
+}
 
-function json(body: unknown, status = 200) {
+function isAllowedOrigin(origin: string | null): origin is string {
+  if (!origin) return false;
+  const normalized = origin.trim().replace(/\/+$/, "");
+  const configured = parseAllowedOrigins();
+  if (configured.includes(normalized)) return true;
+  try {
+    const url = new URL(normalized);
+    if (url.protocol === "http:" && (url.hostname === "localhost" || url.hostname === "127.0.0.1")) {
+      return true;
+    }
+    if (configured.length === 0 && url.protocol === "https:" && url.hostname.endsWith(".run.app")) {
+      return true;
+    }
+  } catch {
+    return false;
+  }
+  return false;
+}
+
+function buildCorsHeaders(req?: Request): Record<string, string> {
+  const reqOrigin = req?.headers.get("origin")?.trim() ?? null;
+  const fallbackOrigin = parseAllowedOrigins()[0] ?? "http://localhost:3000";
+  const allowOrigin = isAllowedOrigin(reqOrigin) ? reqOrigin : fallbackOrigin;
+  return {
+    "Access-Control-Allow-Origin": allowOrigin,
+    "Access-Control-Allow-Headers": "authorization, x-client-info, apikey, content-type",
+    "Access-Control-Allow-Methods": "POST, OPTIONS",
+    "Vary": "Origin",
+  };
+}
+
+function jsonResponse(body: unknown, status = 200, req?: Request) {
   return new Response(JSON.stringify(body), {
     status,
-    headers: { ...corsHeaders, "Content-Type": "application/json" },
+    headers: { ...buildCorsHeaders(req), "Content-Type": "application/json" },
   });
 }
 
@@ -62,7 +99,8 @@ type GroupCandidate = {
 };
 
 Deno.serve(async (req) => {
-  if (req.method === "OPTIONS") return new Response("ok", { headers: corsHeaders });
+  const json = (body: unknown, status = 200) => jsonResponse(body, status, req);
+  if (req.method === "OPTIONS") return new Response("ok", { headers: buildCorsHeaders(req) });
   if (req.method !== "POST") return json({ error: "Method not allowed" }, 405);
 
   const supabaseUrl = Deno.env.get("SUPABASE_URL");

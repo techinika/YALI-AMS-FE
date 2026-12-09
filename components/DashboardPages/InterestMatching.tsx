@@ -30,6 +30,31 @@ function groupName(group: MatchGroup) {
   return group.name?.trim() || "Community Group";
 }
 
+function MatchAvatar({ user }: { user: MatchResult["user"] }) {
+  const [failed, setFailed] = useState(false);
+
+  useEffect(() => {
+    setFailed(false);
+  }, [user.avatar_path]);
+
+  if (user.avatar_path && !failed) {
+    return (
+      // eslint-disable-next-line @next/next/no-img-element
+      <img
+        src={user.avatar_path}
+        alt=""
+        onError={() => setFailed(true)}
+        className="h-11 w-11 shrink-0 rounded-full object-cover"
+      />
+    );
+  }
+  return (
+    <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full bg-primary/10 text-sm font-bold text-primary" aria-hidden="true">
+      {displayName(user).charAt(0)}
+    </span>
+  );
+}
+
 const MATCH_DRAFT_KEY = "yali.draft.interest-matching";
 
 type MatchDraft = {
@@ -100,10 +125,13 @@ export const InterestMatching = () => {
     onError: (error: Error) => toastError(error.message || "Matching failed. Try again."),
   });
 
+  const [pendingUserId, setPendingUserId] = useState<string | null>(null);
   const message = useMutation({
     mutationFn: (userId: string) => getOrCreateDirectConversation(userId),
+    onMutate: (userId) => setPendingUserId(userId),
     onSuccess: (conversationId) => router.push(`/dashboard/chat?rid=${conversationId}`),
     onError: (error: Error) => toastError(error.message || "Could not open the chat."),
+    onSettled: () => setPendingUserId(null),
   });
 
   const matches = match.data?.matches ?? [];
@@ -278,14 +306,7 @@ export const InterestMatching = () => {
             {matches.map((entry) => (
               <li key={entry.user.id} className="flex flex-col rounded-xl border border-border bg-card p-4">
                 <div className="flex items-center gap-3">
-                  {entry.user.avatar_path ? (
-                    // eslint-disable-next-line @next/next/no-img-element
-                    <img src={entry.user.avatar_path} alt="" className="h-11 w-11 shrink-0 rounded-full object-cover" />
-                  ) : (
-                    <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full bg-primary/10 text-sm font-bold text-primary" aria-hidden="true">
-                      {displayName(entry.user).charAt(0)}
-                    </span>
-                  )}
+                  <MatchAvatar user={entry.user} />
                   <div className="min-w-0">
                     <p className="truncate text-sm font-semibold text-foreground">{displayName(entry.user)}</p>
                     <p className="text-xs font-medium text-primary tabular-nums">{entry.score}% match</p>
@@ -307,10 +328,11 @@ export const InterestMatching = () => {
                   <button
                     type="button"
                     onClick={() => message.mutate(entry.user.id)}
-                    disabled={message.isPending}
+                    disabled={pendingUserId === entry.user.id}
                     className="inline-flex min-h-[44px] flex-1 items-center justify-center gap-1.5 rounded-lg border border-primary px-3 py-2 text-xs font-semibold text-primary transition hover:bg-primary hover:text-primary-foreground disabled:opacity-60"
                   >
-                    <MessageSquare className="h-4 w-4" aria-hidden="true" /> Message
+                    <MessageSquare className="h-4 w-4" aria-hidden="true" />
+                    {pendingUserId === entry.user.id ? "Opening..." : "Message"}
                   </button>
                 </div>
               </li>
@@ -407,7 +429,7 @@ export const InterestMatching = () => {
                           <button
                             type="button"
                             onClick={() => item.profile && message.mutate(item.profile.id)}
-                            disabled={!item.profile || message.isPending}
+                            disabled={!item.profile || pendingUserId === item.profile.id}
                             className="inline-flex min-h-[38px] items-center gap-2 rounded-lg border border-border bg-background px-3 py-1.5 text-xs font-medium text-foreground transition hover:bg-accent disabled:opacity-60"
                           >
                             <UserPlus className="h-3.5 w-3.5 text-primary" aria-hidden="true" />

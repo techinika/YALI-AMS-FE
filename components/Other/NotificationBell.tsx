@@ -53,7 +53,34 @@ const NotificationBell = React.memo(() => {
       const { error } = await markNotificationOpened(id);
       if (error) throw error;
     },
-    onSuccess: () => qc.invalidateQueries({ queryKey: ["notifications"] }),
+    onMutate: async (id: string) => {
+      await qc.cancelQueries({ queryKey: ["notifications"] });
+      const prevSnapshots = qc.getQueriesData({ queryKey: ["notifications"] });
+
+      qc.setQueryData<Noti[]>(["notifications", "me"], (prev) =>
+        Array.isArray(prev) ? prev.map((n) => (n.id === id ? { ...n, opened: true } : n)) : prev
+      );
+
+      qc.setQueriesData<{ items: Noti[]; total: number }>(
+        { queryKey: ["notifications", "me"] },
+        (prev) => {
+          if (!prev || Array.isArray(prev) || !Array.isArray(prev.items)) return prev;
+          return {
+            ...prev,
+            items: prev.items.map((n) => (n.id === id ? { ...n, opened: true } : n)),
+          };
+        }
+      );
+
+      return { prevSnapshots };
+    },
+    onError: (_err, _id, context) => {
+      if (context?.prevSnapshots) {
+        for (const [key, data] of context.prevSnapshots) {
+          qc.setQueryData(key, data);
+        }
+      }
+    },
   });
 
   const unread = useMemo(() => (data ?? []).filter((n) => !n.opened), [data]);

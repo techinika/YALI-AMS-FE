@@ -84,12 +84,14 @@ export async function generateProfileBio(input: {
 
 export async function parseDirectorySearch(input: {
   query: string;
+  countries: string[];
   cohorts: string[];
   tracks: string[];
   isAdmin: boolean;
 }) {
   return postAiJson<{
     search: string;
+    country: string;
     cohort: string;
     track: string;
     status: string;

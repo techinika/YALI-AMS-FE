@@ -365,6 +365,16 @@ function AddPersonalInfo({
 
     if (Object.keys(errors).length > 0) {
       setError("Please fix the validation errors before submitting.");
+      const firstKey = Object.keys(errors)[0];
+      if (firstKey) {
+        requestAnimationFrame(() => {
+          const el = document.getElementById(firstKey);
+          if (el) {
+            el.scrollIntoView({ behavior: "smooth", block: "center" });
+            el.focus?.();
+          }
+        });
+      }
       return;
     }
 
@@ -559,6 +569,7 @@ function AddPersonalInfo({
             helperText={formErrors.whatsAppNumber}
           />
           <Combobox
+            id="genderId"
             label="Gender"
             value={formValues.genderId}
             onChange={handleComboboxChange("genderId")}
@@ -568,6 +579,7 @@ function AddPersonalInfo({
             error={formErrors.genderId}
           />
           <Combobox
+            id="countryId"
             label="Resident Country"
             value={formValues.countryId}
             onChange={handleComboboxChange("countryId")}
@@ -578,6 +590,7 @@ function AddPersonalInfo({
           />
           {formValues.countryId && formValues.countryId !== "RW" && (
             <Combobox
+              id="stateId"
               label="State / Province"
               value={formValues.stateId}
               onChange={handleComboboxChange("stateId")}
@@ -590,6 +603,7 @@ function AddPersonalInfo({
           {formValues.countryId === "RW" && (
             <>
               <Combobox
+                id="districtId"
                 label="District"
                 value={formValues.districtId}
                 onChange={handleComboboxChange("districtId")}
@@ -599,6 +613,7 @@ function AddPersonalInfo({
                 error={formErrors.districtId}
               />
               <Combobox
+                id="sectorId"
                 label="Sector"
                 value={formValues.sectorId}
                 onChange={handleComboboxChange("sectorId")}
@@ -610,6 +625,7 @@ function AddPersonalInfo({
             </>
           )}
           <Combobox
+            id="cohortId"
             label="Cohort"
             value={formValues.cohortId}
             onChange={handleComboboxChange("cohortId")}
@@ -618,6 +634,7 @@ function AddPersonalInfo({
             error={formErrors.cohortId}
           />
           <Combobox
+            id="trackId"
             label="Track"
             value={formValues.trackId}
             onChange={handleComboboxChange("trackId")}

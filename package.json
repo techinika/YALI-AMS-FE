@@ -20,7 +20,8 @@
     "migrate:mysql": "node scripts/migrate-from-mysql/index.mjs",
     "admin:user": "node scripts/admin-user.mjs",
     "email:test": "node scripts/send-test-email.mjs",
-    "db:test": "node scripts/db-smoke-test.mjs"
+    "db:test": "node scripts/db-smoke-test.mjs",
+    "test": "node --experimental-strip-types --test tests/*.test.ts"
   },
   "dependencies": {
     "@google/genai": "^3.8.0",

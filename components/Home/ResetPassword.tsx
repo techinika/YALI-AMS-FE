@@ -27,6 +27,9 @@ export default function ResetPassword() {
   const [form, setForm] = useState({ password: "", confirmPassword: "" });
   const [errors, setErrors] = useState<Errors>({});
   const [generalError, setGeneralError] = useState("");
+  const [verifyingLink, setVerifyingLink] = useState(true);
+  const [linkInvalid, setLinkInvalid] = useState(false);
+  const [hasRecoveryProof, setHasRecoveryProof] = useState(false);
   const [isLoading, setIsLoading] = useState(false);
   const [success, setSuccess] = useState(false);
   const [showPassword, setShowPassword] = useState(false);
@@ -34,6 +37,7 @@ export default function ResetPassword() {
 
   useEffect(() => {
     if (typeof window === "undefined") return;
+    let active = true;
     const supabase = getSupabaseBrowserClient();
     const search = new URLSearchParams(window.location.search);
     const tokenHash = search.get("token_hash");
@@ -41,6 +45,7 @@ export default function ResetPassword() {
     const hash = new URLSearchParams(window.location.hash.replace(/^#/, ""));
     const accessToken = hash.get("access_token");
     const refreshToken = hash.get("refresh_token");
+    const hashType = hash.get("type");
 
     const clearUrl = () => {
       const url = new URL(window.location.href);
@@ -50,35 +55,111 @@ export default function ResetPassword() {
       window.history.replaceState({}, "", url.toString());
     };
 
+    const { data: authListener } = supabase.auth.onAuthStateChange((event) => {
+      if (event === "PASSWORD_RECOVERY" && active) {
+        setHasRecoveryProof(true);
+        setLinkInvalid(false);
+        setGeneralError("");
+        setVerifyingLink(false);
+      }
+    });
+
+    const failLink = (msg: string) => {
+      if (!active) return;
+      setGeneralError(msg);
+      setLinkInvalid(true);
+      setVerifyingLink(false);
+    };
+
     // Admin-generated invites use a token hash so the PKCE browser client can
     // verify them (the default implicit-flow action link is rejected).
     if (tokenHash && otpType === "recovery") {
-      verifyRef.current = supabase.auth
+      const promise = supabase.auth
         .verifyOtp({ token_hash: tokenHash, type: "recovery" })
         .then(({ error }) => {
           clearUrl();
-          return error ? "This password reset link is invalid or has expired. Please request a new one." : null;
+          if (error) {
+            const msg = "This password reset link is invalid or has expired. Please request a new one.";
+            failLink(msg);
+            return msg;
+          }
+          if (active) {
+            setHasRecoveryProof(true);
+            setVerifyingLink(false);
+          }
+          return null;
         })
         .catch(() => {
           clearUrl();
-          return "This password reset link is invalid or has expired. Please request a new one.";
+          const msg = "This password reset link is invalid or has expired. Please request a new one.";
+          failLink(msg);
+          return msg;
         });
-      return;
+      verifyRef.current = promise;
+      return () => {
+        active = false;
+        authListener.subscription.unsubscribe();
+      };
     }
 
     // Fallback for older implicit-flow recovery links.
-    if (accessToken && refreshToken) {
-      verifyRef.current = supabase.auth
+    if (accessToken && refreshToken && (!hashType || hashType === "recovery")) {
+      const promise = supabase.auth
         .setSession({ access_token: accessToken, refresh_token: refreshToken })
         .then(({ error }) => {
           clearUrl();
-          return error ? "This password reset link is invalid or has expired. Please request a new one." : null;
+          if (error) {
+            const msg = "This password reset link is invalid or has expired. Please request a new one.";
+            failLink(msg);
+            return msg;
+          }
+          if (active) {
+            setHasRecoveryProof(true);
+            setVerifyingLink(false);
+          }
+          return null;
         })
         .catch(() => {
           clearUrl();
-          return "This password reset link is invalid or has expired. Please request a new one.";
+          const msg = "This password reset link is invalid or has expired. Please request a new one.";
+          failLink(msg);
+          return msg;
         });
+      verifyRef.current = promise;
+      return () => {
+        active = false;
+        authListener.subscription.unsubscribe();
+      };
     }
+
+    // PKCE code exchange via /auth/callback sets the yali_recovery_flow cookie.
+    const hasCallbackCookie = document.cookie
+      .split(";")
+      .some((part) => part.trim().startsWith("yali_recovery_flow=1"));
+
+    supabase.auth
+      .getSession()
+      .then(({ data: { session } }) => {
+        if (!active) return;
+        if (session && hasCallbackCookie) {
+          setHasRecoveryProof(true);
+          setVerifyingLink(false);
+          return;
+        }
+        failLink(
+          session
+            ? "To reset your password via recovery link, open the link from your email—or change your password from Settings."
+            : "This password reset link is missing, invalid, or has expired. Please request a new one."
+        );
+      })
+      .catch(() => {
+        failLink("This password reset link is invalid or has expired. Please request a new one.");
+      });
+
+    return () => {
+      active = false;
+      authListener.subscription.unsubscribe();
+    };
   }, []);
 
   const handleChange = (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -89,6 +170,7 @@ export default function ResetPassword() {
 
   const handleSubmit = async (e: React.FormEvent<HTMLFormElement>) => {
     e.preventDefault();
+    if (linkInvalid || verifyingLink) return;
     setGeneralError("");
     const parsed = schema.safeParse(form);
     if (!parsed.success) {
@@ -105,13 +187,15 @@ export default function ResetPassword() {
         const verifyError = await verifyRef.current;
         if (verifyError) {
           setGeneralError(verifyError);
+          setLinkInvalid(true);
           return;
         }
       }
       const supabase = getSupabaseBrowserClient();
       const { data: { session } } = await supabase.auth.getSession();
-      if (!session) {
+      if (!session || !hasRecoveryProof) {
         setGeneralError("This password reset link is invalid or has expired. Please request a new one.");
+        setLinkInvalid(true);
         return;
       }
       const { error } = await updatePassword(parsed.data.password);
@@ -119,6 +203,7 @@ export default function ResetPassword() {
         setGeneralError("Could not update your password. The link may have expired. Please request a new one.");
         return;
       }
+      document.cookie = "yali_recovery_flow=; path=/reset-password; max-age=0";
       await signOut();
       setSuccess(true);
     } catch {
@@ -156,6 +241,25 @@ export default function ResetPassword() {
             >
               Continue to sign in
             </Link>
+          </div>
+        ) : verifyingLink ? (
+          <div className="flex flex-col items-center gap-3 py-6 text-sm text-muted-foreground" role="status">
+            <LoaderCircle className="h-6 w-6 animate-spin text-primary" aria-hidden="true" />
+            <span>Verifying your reset link...</span>
+          </div>
+        ) : linkInvalid ? (
+          <div className="space-y-3">
+            <Link
+              href="/forgot-password"
+              className="inline-flex w-full items-center justify-center rounded-xl bg-primary px-4 py-3 text-base font-semibold text-primary-foreground hover:bg-brand-800 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
+            >
+              Request a new reset link
+            </Link>
+            <div className="text-center">
+              <Link href="/" className="inline-flex min-h-[44px] items-center px-2 text-sm font-medium text-primary hover:text-brand-800 hover:underline">
+                Back to sign in
+              </Link>
+            </div>
           </div>
         ) : (
           <form onSubmit={handleSubmit} className="space-y-5" noValidate>

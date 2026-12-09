@@ -1,5 +1,5 @@
 "use client";
-import React, { useMemo, useState, useCallback, useId } from "react";
+import React, { useEffect, useMemo, useState, useCallback, useId } from "react";
 import { PageHeader } from "../parts/PageHeader";
 import { Download, Edit, Eye, Mail, MessageCircle, RefreshCw, Search, Sparkles, Trash2, UserPlus, X } from "lucide-react";
 import { EmptyState } from "../parts/EmptyState";
@@ -144,12 +144,22 @@ const MembersPage = () => {
   const { user, role } = useCurrentUser();
   const isAdmin = role === "admin";
   const [searchTerm, setSearchTerm] = useState("");
+  const [debouncedSearchTerm, setDebouncedSearchTerm] = useState("");
   const [filters, setFilters] = useState({ country: "", cohort: "", track: "", status: "" });
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [deleteOpen, setDeleteOpen] = useState(false);
   const [itemToDelete, setItemToDelete] = useState("");
   const [currentPage, setCurrentPage] = useState(1);
   const MEMBERS_PER_PAGE = 20;
+
+  useEffect(() => {
+    if (searchTerm === "") {
+      setDebouncedSearchTerm("");
+      return;
+    }
+    const timer = setTimeout(() => setDebouncedSearchTerm(searchTerm), 300);
+    return () => clearTimeout(timer);
+  }, [searchTerm]);
 
   const [aiQuery, setAiQuery] = useState("");
   const [aiSummary, setAiSummary] = useState<string | null>(null);
@@ -175,12 +185,12 @@ const MembersPage = () => {
   );
 
   const { data: profilesRes, isLoading, isError, refetch } = useQuery({
-    queryKey: ["profiles", currentPage, searchTerm, selectedCountryId ?? "", selectedCohortId ?? "", selectedTrackId ?? "", filters.status],
+    queryKey: ["profiles", currentPage, debouncedSearchTerm, selectedCountryId ?? "", selectedCohortId ?? "", selectedTrackId ?? "", filters.status],
     queryFn: async () => {
       const res = await listProfiles({
         page: currentPage,
         limit: MEMBERS_PER_PAGE,
-        search: searchTerm || undefined,
+        search: debouncedSearchTerm || undefined,
         countryId: selectedCountryId,
         cohortId: selectedCohortId,
         trackId: selectedTrackId,
@@ -195,14 +205,17 @@ const MembersPage = () => {
     mutationFn: () =>
       parseDirectorySearch({
         query: aiQuery,
+        countries: countries.map((c) => c.name),
         cohorts: cohorts.map((c) => c.name),
         tracks: tracks.map((t) => t.name),
         isAdmin,
       }),
     onSuccess: (parsed) => {
       setSearchTerm(parsed.search);
+      setDebouncedSearchTerm(parsed.search);
       setFilters((prev) => ({
         ...prev,
+        country: parsed.country,
         cohort: parsed.cohort,
         track: parsed.track,
         status: isAdmin ? parsed.status : "",

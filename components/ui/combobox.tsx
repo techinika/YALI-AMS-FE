@@ -142,6 +142,8 @@ export const Combobox = React.memo(
       }
     }, [disabled, open]);
 
+    const helperTextToShow = helperText && helperText !== error ? helperText : undefined;
+
     return (
       <div className="flex flex-col w-full" ref={containerRef}>
         <label htmlFor={controlId} className="text-sm font-medium text-foreground mb-1.5">
@@ -149,11 +151,13 @@ export const Combobox = React.memo(
         </label>
         <div className="relative">
           <div
-            id={!searchable || !open ? controlId : undefined}
+            id={controlId}
             role="combobox"
             aria-expanded={open}
             aria-controls={listboxId}
             aria-haspopup="listbox"
+            aria-invalid={Boolean(error)}
+            aria-required={required}
             tabIndex={disabled || (searchable && open) ? -1 : 0}
             onKeyDown={handleKeyDown}
             className={`flex items-center border rounded-lg px-3 py-2 cursor-pointer min-h-[44px] sm:min-h-[40px] transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/30
@@ -164,7 +168,8 @@ export const Combobox = React.memo(
           >
             {searchable && open ? (
               <input
-                id={controlId}
+                id={`${controlId}-search`}
+                aria-label={`Search ${label}`}
                 ref={inputRef}
                 type="text"
                 className="flex-1 outline-none bg-transparent text-base md:text-sm text-foreground min-w-0"
@@ -245,17 +250,11 @@ export const Combobox = React.memo(
             </div>
           )}
         </div>
-        {helperText && (
-          <p
-            className={`text-xs mt-1.5 ${
-              error ? "text-red-600" : "text-muted-foreground"
-            }`}
-          >
-            {helperText}
-          </p>
+        {helperTextToShow && (
+          <p className="text-xs mt-1.5 text-muted-foreground">{helperTextToShow}</p>
         )}
         {error && (
-          <p className="text-xs mt-1.5 text-red-600">{error}</p>
+          <p className="text-xs mt-1.5 text-red-600" role="alert">{error}</p>
         )}
       </div>
     );

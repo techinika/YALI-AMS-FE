@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import relativeTime from "dayjs/plugin/relativeTime";
 import dayjs from "dayjs";
 import Loading from "@/app/loading";
@@ -29,6 +29,7 @@ function ProfilePage() {
   const userId = searchParams.get("userId");
   const [activeTab, setActiveTab] = useState(0);
   const [roleConfirmOpen, setRoleConfirmOpen] = useState(false);
+  const [avatarStep, setAvatarStep] = useState<"primary" | "placeholder" | "initials">("primary");
 
   const targetId = userId || authUser?.id || "";
 
@@ -75,6 +76,11 @@ function ProfilePage() {
 
   const user = profileRes as Member | null;
   const isAdmin = role === "admin";
+  const avatarLink = user?.profileImage?.link ?? null;
+
+  useEffect(() => {
+    setAvatarStep(avatarLink ? "primary" : "placeholder");
+  }, [avatarLink]);
 
   if (userError) {
     return (
@@ -146,12 +152,24 @@ function ProfilePage() {
       <div className="bg-card border border-border rounded-xl overflow-hidden p-5 sm:p-6">
         <div className="flex flex-col sm:flex-row gap-5 items-start border-b border-border pb-6 mb-6">
           <div className="shrink-0">
-            {/* eslint-disable-next-line @next/next/no-img-element */}
-            <img
-              src={user?.profileImage?.link || "/placeholder.svg"}
-              alt={`${user?.firstName}'s profile`}
-              className="w-24 h-24 sm:w-32 sm:h-32 object-cover rounded-full border border-border"
-            />
+            {avatarStep !== "initials" ? (
+              // eslint-disable-next-line @next/next/no-img-element
+              <img
+                src={avatarStep === "primary" && avatarLink ? avatarLink : "/placeholder.svg"}
+                alt={`${user?.firstName}'s profile`}
+                onError={() =>
+                  setAvatarStep((prev) => (prev === "primary" ? "placeholder" : "initials"))
+                }
+                className="w-24 h-24 sm:w-32 sm:h-32 object-cover rounded-full border border-border"
+              />
+            ) : (
+              <div
+                aria-label={`${user?.firstName}'s profile`}
+                className="w-24 h-24 sm:w-32 sm:h-32 rounded-full border border-border bg-primary/10 text-primary font-bold text-2xl sm:text-3xl flex items-center justify-center select-none"
+              >
+                {`${user?.firstName?.charAt(0) ?? ""}${user?.lastName?.charAt(0) ?? ""}`.toUpperCase() || "?"}
+              </div>
+            )}
           </div>
 
           <div className="flex-1 min-w-0">

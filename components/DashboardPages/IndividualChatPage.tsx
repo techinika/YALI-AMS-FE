@@ -55,6 +55,12 @@ function conversationTitle(conversation: ConversationSummary) {
 }
 
 function Avatar({ name, src }: { name: string; src?: string | null }) {
+  const [imgFailed, setImgFailed] = useState(false);
+
+  useEffect(() => {
+    setImgFailed(false);
+  }, [src]);
+
   const initials = name
     .split(" ")
     .map((part) => part[0])
@@ -63,10 +69,15 @@ function Avatar({ name, src }: { name: string; src?: string | null }) {
     .slice(0, 2)
     .toUpperCase();
 
-  if (src) {
+  if (src && !imgFailed) {
     return (
       // eslint-disable-next-line @next/next/no-img-element
-      <img src={src} alt="" className="h-9 w-9 shrink-0 rounded-full object-cover" />
+      <img
+        src={src}
+        alt=""
+        onError={() => setImgFailed(true)}
+        className="h-9 w-9 shrink-0 rounded-full object-cover"
+      />
     );
   }
   return (
@@ -149,14 +160,25 @@ export default function IndividualChatPage() {
       ? community
       : conversations.find((c) => c.id === currentId) ?? null;
 
+  const mobileViewRef = useRef(mobileView);
+  useEffect(() => {
+    mobileViewRef.current = mobileView;
+  }, [mobileView]);
+
+  const isThreadVisibleOnScreen = () => {
+    if (typeof window === "undefined") return false;
+    return window.matchMedia("(min-width: 768px)").matches || mobileViewRef.current === "thread";
+  };
+
   useEffect(() => {
     if (!user?.id || !activeConversation?.id) return;
+    if (!isThreadVisibleOnScreen()) return;
     const convId = activeConversation.id;
     const frame = requestAnimationFrame(() => {
       setLastReadMap(saveChatLastRead(user.id, convId));
     });
     return () => cancelAnimationFrame(frame);
-  }, [user?.id, activeConversation?.id]);
+  }, [user?.id, activeConversation?.id, mobileView]);
 
   const CHAT_PAGE_SIZE = 50;
   const pendingOptimisticRef = useRef<Array<{ id: string; content: string }>>([]);
@@ -244,6 +266,8 @@ export default function IndividualChatPage() {
         const list = (prev ?? []).filter((m) => m.id !== context?.optimisticId);
         return list.some((m) => m.id === saved.id) ? list : [...list, saved];
       });
+      clearDraft();
+      setDraft("");
     },
     onError: (_error, _content, context) => {
       if (context?.optimisticId) {
@@ -279,7 +303,7 @@ export default function IndividualChatPage() {
         }
         return [...list, incoming];
       });
-      if (user?.id) {
+      if (user?.id && isThreadVisibleOnScreen()) {
         setLastReadMap(saveChatLastRead(user.id, conversationId));
       }
       qc.invalidateQueries({ queryKey: ["chat", "conversations"] });
@@ -343,13 +367,20 @@ export default function IndividualChatPage() {
     return sorted.filter((m) => m.content.toLowerCase().includes(term));
   }, [isServerSearch, serverSearchResults, messages, messageSearch]);
 
+  const prevConvIdRef = useRef<string | null>(null);
   useEffect(() => {
+    const convId = activeConversation?.id ?? null;
+    if (convId !== prevConvIdRef.current) {
+      prevConvIdRef.current = convId;
+      lastMessageId.current = null;
+    }
+    if (isServerSearch || messageSearch.trim().length > 0) return;
     const last = displayedMessages.at(-1);
     if (!last) return;
     if (last.id === lastMessageId.current) return;
     lastMessageId.current = last.id;
     endRef.current?.scrollIntoView({ behavior: "smooth", block: "end" });
-  }, [displayedMessages]);
+  }, [activeConversation?.id, displayedMessages, isServerSearch, messageSearch]);
 
   const startDirectChat = useCallback(
     async (otherUserId: string) => {
@@ -370,9 +401,7 @@ export default function IndividualChatPage() {
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
     const body = draft.trim();
-    if (!body || !activeConversation) return;
-    clearDraft();
-    setDraft("");
+    if (!body || !activeConversation || send.isPending) return;
     send.mutate(body);
   };
 
@@ -464,7 +493,10 @@ export default function IndividualChatPage() {
               <li className="p-6 text-center text-sm text-muted-foreground">No conversations yet.</li>
             )}
             {filteredConversations.map((conversation) => {
-              const active = currentId === conversation.id || (currentId === "all" && conversation.type === "community");
+              const isMobileList = mobileView === "list";
+              const active =
+                (currentId === conversation.id || (currentId === "all" && conversation.type === "community")) &&
+                (!isMobileList || (typeof window !== "undefined" && window.matchMedia("(min-width: 768px)").matches));
               const label = conversationTitle(conversation);
               const lastRead = lastReadMap[conversation.id];
               const isUnread =

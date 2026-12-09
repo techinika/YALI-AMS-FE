@@ -66,7 +66,35 @@ function Notifications() {
       const { error } = await markNotificationOpened(id);
       if (error) throw error;
     },
-    onSuccess: () => qc.invalidateQueries({ queryKey: ["notifications"] }),
+    onMutate: async (id: string) => {
+      await qc.cancelQueries({ queryKey: ["notifications"] });
+      const prevSnapshots = qc.getQueriesData({ queryKey: ["notifications"] });
+
+      qc.setQueryData<{ id: string; opened: boolean }[]>(["notifications", "me"], (prev) =>
+        Array.isArray(prev) ? prev.map((n) => (n.id === id ? { ...n, opened: true } : n)) : prev
+      );
+
+      qc.setQueriesData<{ items: NotificationItem[]; total: number }>(
+        { queryKey: ["notifications", "me"] },
+        (prev) => {
+          if (!prev || Array.isArray(prev) || !Array.isArray(prev.items)) return prev;
+          return {
+            ...prev,
+            items: prev.items.map((n) => (n.id === id ? { ...n, opened: true } : n)),
+          };
+        }
+      );
+
+      return { prevSnapshots };
+    },
+    onError: (_err, id, context) => {
+      markedRef.current.delete(id);
+      if (context?.prevSnapshots) {
+        for (const [key, data] of context.prevSnapshots) {
+          qc.setQueryData(key, data);
+        }
+      }
+    },
   });
 
   const markAllMutation = useMutation({
@@ -274,7 +302,8 @@ function Notifications() {
                               key={act.id}
                               type="button"
                               onClick={() => {
-                                if (!selectedNotification.opened) {
+                                if (!selectedNotification.opened && !markedRef.current.has(selectedNotification.id)) {
+                                  markedRef.current.add(selectedNotification.id);
                                   openMutation.mutate(selectedNotification.id);
                                 }
                               }}

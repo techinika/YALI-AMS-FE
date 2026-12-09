@@ -189,6 +189,8 @@ export const GroupChatsPage = () => {
         const list = (prev ?? []).filter((m) => m.id !== context?.optimisticId);
         return list.some((m) => m.id === message.id) ? list : [...list, message];
       });
+      clearDraft();
+      setDraft("");
     },
     onError: (_error, _content, context) => {
       if (context?.optimisticId) {
@@ -262,12 +264,17 @@ export const GroupChatsPage = () => {
     }
   };
 
+  const prevGroupIdRef = useRef<string | null>(null);
   useEffect(() => {
+    if (activeId !== prevGroupIdRef.current) {
+      prevGroupIdRef.current = activeId;
+      lastMessageId.current = null;
+    }
     const last = messages.at(-1);
     if (!last || last.id === lastMessageId.current) return;
     lastMessageId.current = last.id;
     endRef.current?.scrollIntoView({ behavior: "smooth", block: "end" });
-  }, [messages]);
+  }, [activeId, messages]);
 
   const requestJoin = useMutation({
     mutationFn: (conversationId: string) => requestToJoinGroup(conversationId),
@@ -353,9 +360,7 @@ export const GroupChatsPage = () => {
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
     const body = draft.trim();
-    if (!body || !activeId) return;
-    clearDraft();
-    setDraft("");
+    if (!body || !activeId || send.isPending) return;
     send.mutate(body);
   };
 

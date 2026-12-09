@@ -51,6 +51,12 @@ alter default privileges in schema public grant all on sequences to anon, authen
 grant all on storage.objects to anon, authenticated;
 grant all on storage.buckets to anon, authenticated;
 create publication supabase_realtime;
+create schema if not exists extensions;
+grant usage on schema extensions to anon, authenticated, service_role;
+create or replace function extensions._stub_vec_dist(a text, b text) returns double precision language sql immutable as $fn$
+  select 0.0::double precision
+$fn$;
+create operator <=> (leftarg = text, rightarg = text, procedure = extensions._stub_vec_dist);
 `;
 
 // PGlite has no extension control files, so extension statements and the
@@ -60,7 +66,7 @@ const adapt = (sql) =>
   sql
     .replace(/^\s*create\s+extension[^;]*;\s*$/gim, "")
     .replace(/\bcitext\b/g, "text")
-    .replace(/\bvector\s*\(\s*768\s*\)/g, "text")
+    .replace(/\bvector(?:\s*\(\s*\d+\s*\))?/g, "text")
     .replace(/create\s+index\s+if\s+not\s+exists\s+\w+\s+on\s+public\.\w+\s+using\s+hnsw[^;]*;/gis, "")
     .replace(/create\s+index\s+if\s+not\s+exists\s+profiles_search_trgm_idx[^;]*;/gis, "")
     .replace(/\.\s*gin_trgm_ops/g, "");
@@ -234,6 +240,35 @@ await check("client-supplied role metadata cannot create an admin", async () => 
   const { rows } = await db.query("select role from public.profiles where id = $1", [mallory]);
   await db.exec(`delete from auth.users where id = '${mallory}'`);
   if (rows[0]?.role !== "user") throw new Error(`role escalated to ${rows[0]?.role}`);
+});
+
+await check(
+  "authenticated users cannot call check_ai_rate_limit",
+  () => asUser(alice, (tx) => tx.query("select * from public.check_ai_rate_limit('ai_bio', 'user:test', 5, 60000)")),
+  "permission denied",
+);
+
+await check("service_role check_ai_rate_limit enforces sliding window", async () => {
+  await db.transaction(async (tx) => {
+    await tx.exec("set local role service_role");
+    const r1 = await tx.query("select * from public.check_ai_rate_limit('test_scope', 'user:alice', 2, 60000)");
+    const r2 = await tx.query("select * from public.check_ai_rate_limit('test_scope', 'user:alice', 2, 60000)");
+    const r3 = await tx.query("select * from public.check_ai_rate_limit('test_scope', 'user:alice', 2, 60000)");
+    if (!r1.rows[0]?.allowed || !r2.rows[0]?.allowed) throw new Error("initial requests should be allowed");
+    if (r3.rows[0]?.allowed !== false || Number(r3.rows[0]?.retry_after_sec) < 1) {
+      throw new Error(`3rd request should be throttled: ${JSON.stringify(r3.rows[0])}`);
+    }
+  });
+});
+
+await check("stale profile embeddings clear automatically when bio changes", async () => {
+  await db.query("update public.profiles set embedding = '[0.1,0.2]' where id = $1", [alice]);
+  await db.query("update public.profiles set bio = 'Updated climate entrepreneur bio' where id = $1", [alice]);
+  const { rows } = await db.query("select embedding, search_text from public.profiles where id = $1", [alice]);
+  if (rows[0]?.embedding !== null) throw new Error("expected embedding to clear when indexed bio changed");
+  if (!String(rows[0]?.search_text ?? "").includes("Updated climate entrepreneur bio")) {
+    throw new Error("expected search_text to include updated bio");
+  }
 });
 
 console.log(`\n${passed} checks passed, ${failures} failure(s)`);

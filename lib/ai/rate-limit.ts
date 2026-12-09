@@ -1,3 +1,5 @@
+import { createClient as createSupabaseAdmin } from "@supabase/supabase-js";
+
 type Bucket = {
   timestamps: number[];
 };
@@ -13,9 +15,9 @@ export function getRateLimitClientKey(req: Request, userId?: string | null): str
 }
 
 /**
- * Simple sliding-window in-memory rate limiter for AI routes.
+ * Synchronous in-memory sliding-window rate limiter (used as local fallback and in unit tests).
  */
-export function checkAiRateLimit(
+export function checkInMemoryAiRateLimit(
   scope: string,
   clientKey: string,
   opts: { limit: number; windowMs: number }
@@ -44,4 +46,50 @@ export function checkAiRateLimit(
   bucket.timestamps.push(now);
   buckets.set(key, bucket);
   return { allowed: true, retryAfterSec: 0 };
+}
+
+let cachedAdmin: ReturnType<typeof createSupabaseAdmin> | null = null;
+function getServiceAdmin() {
+  if (cachedAdmin) return cachedAdmin;
+  const url = process.env.NEXT_PUBLIC_SUPABASE_URL;
+  const serviceKey = process.env.SUPABASE_SERVICE_ROLE_KEY;
+  if (!url || !serviceKey) return null;
+  cachedAdmin = createSupabaseAdmin(url, serviceKey, {
+    auth: { persistSession: false, autoRefreshToken: false },
+  });
+  return cachedAdmin;
+}
+
+/**
+ * Distributed sliding-window rate limiter backed by Supabase Postgres (`check_ai_rate_limit`),
+ * gracefully falling back to process-local memory when service credentials are unavailable.
+ */
+export async function checkAiRateLimit(
+  scope: string,
+  clientKey: string,
+  opts: { limit: number; windowMs: number }
+): Promise<{ allowed: boolean; retryAfterSec: number }> {
+  const admin = getServiceAdmin();
+  if (admin) {
+    try {
+      const { data, error } = await admin.rpc("check_ai_rate_limit", {
+        p_scope: scope,
+        p_client_key: clientKey,
+        p_limit: opts.limit,
+        p_window_ms: opts.windowMs,
+      } as never);
+      const row = (Array.isArray(data) ? data[0] : data) as
+        | { allowed?: boolean; retry_after_sec?: number }
+        | null;
+      if (!error && row && typeof row.allowed === "boolean") {
+        return {
+          allowed: row.allowed,
+          retryAfterSec: Math.max(0, Number(row.retry_after_sec ?? 0)),
+        };
+      }
+    } catch {
+      // Fall back to in-memory limiter if RPC is unavailable.
+    }
+  }
+  return checkInMemoryAiRateLimit(scope, clientKey, opts);
 }

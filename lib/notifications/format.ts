@@ -20,6 +20,44 @@ function escapeHtml(value: string): string {
     .replace(/'/g, "&#39;");
 }
 
+const ALLOWED_TAG_SET = new Set(ALLOWED_TAGS);
+const VOID_TAGS = new Set(["br"]);
+
+function sanitizeHtmlServer(input: string): string {
+  // Remove dangerous block elements and their inner contents completely, plus comments.
+  const withoutDangerousBlocks = input
+    .replace(/<!--[\s\S]*?-->/g, "")
+    .replace(/<(script|style|iframe|object|embed|svg|math|noscript|template)\b[^>]*>[\s\S]*?<\/\1>/gi, "")
+    .replace(/<(script|style|iframe|object|embed|svg|math|noscript|template)\b[^>]*\/?>/gi, "");
+
+  return withoutDangerousBlocks.replace(/<\/?([a-z0-9-]+)([^>]*)>/gi, (full, rawTag: string, rawAttrs: string) => {
+    const tag = rawTag.toLowerCase();
+    if (!ALLOWED_TAG_SET.has(tag)) {
+      return "";
+    }
+    const isClosing = full.startsWith("</");
+    if (isClosing) {
+      return VOID_TAGS.has(tag) ? "" : `</${tag}>`;
+    }
+    if (tag === "br") {
+      return "<br />";
+    }
+    if (tag === "a") {
+      const hrefMatch = rawAttrs.match(/\bhref\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s"'=<>`]+))/i);
+      const rawHref = (hrefMatch?.[1] ?? hrefMatch?.[2] ?? hrefMatch?.[3] ?? "").trim();
+      if (!/^(https?:\/\/|\/(?!\/))/i.test(rawHref)) {
+        return "<a>";
+      }
+      const safeHref = escapeHtml(rawHref);
+      if (/^https?:\/\//i.test(rawHref)) {
+        return `<a href="${safeHref}" target="_blank" rel="noopener noreferrer">`;
+      }
+      return `<a href="${safeHref}">`;
+    }
+    return `<${tag}>`;
+  });
+}
+
 /**
  * Sanitizes notification HTML stored by RichTextEditor templates while
  * safely preserving line breaks for legacy plain-text messages.
@@ -34,7 +72,7 @@ export function sanitizeNotificationHtml(raw: string | null | undefined): string
     : escapeHtml(input).replace(/\r?\n/g, "<br />");
 
   if (typeof window === "undefined") {
-    return normalized;
+    return sanitizeHtmlServer(normalized);
   }
 
   const clean = DOMPurify.sanitize(normalized, {
@@ -42,12 +80,12 @@ export function sanitizeNotificationHtml(raw: string | null | undefined): string
     ALLOWED_ATTR,
   });
 
-  // Ensure external links open safely in a new tab
+  // Ensure external links open safely in a new tab and block protocol-relative URLs
   const template = document.createElement("template");
   template.innerHTML = clean;
   template.content.querySelectorAll("a[href]").forEach((anchor) => {
-    const href = anchor.getAttribute("href") ?? "";
-    if (!/^(https?:\/\/|\/)/i.test(href)) {
+    const href = (anchor.getAttribute("href") ?? "").trim();
+    if (!/^(https?:\/\/|\/(?!\/))/i.test(href)) {
       anchor.removeAttribute("href");
       return;
     }
@@ -71,7 +109,17 @@ export function stripHtmlToText(raw: string | null | undefined): string {
     el.innerHTML = clean;
     return (el.textContent ?? el.innerText ?? "").replace(/\s+/g, " ").trim();
   }
-  return input.replace(/<[^>]+>/g, " ").replace(/\s+/g, " ").trim();
+  return input
+    .replace(/<(script|style)\b[^>]*>[\s\S]*?<\/\1>/gi, " ")
+    .replace(/<[^>]+>/g, " ")
+    .replace(/&nbsp;/gi, " ")
+    .replace(/&amp;/gi, "&")
+    .replace(/&lt;/gi, "<")
+    .replace(/&gt;/gi, ">")
+    .replace(/&quot;/gi, '"')
+    .replace(/&#39;/gi, "'")
+    .replace(/\s+/g, " ")
+    .trim();
 }
 
 const TEMPLATE_ACTION_MAP: Record<string, NotificationAction> = {
@@ -102,7 +150,7 @@ export function parseNotificationActions(link: string | null | undefined): Notif
   const raw = (link ?? "").trim();
   if (!raw) return [];
 
-  if (raw.startsWith("/")) {
+  if (raw.startsWith("/") && !raw.startsWith("//")) {
     return [{ id: "open", label: "Open", href: raw, kind: "link" }];
   }
   if (/^https?:\/\//i.test(raw)) {

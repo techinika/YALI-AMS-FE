@@ -62,7 +62,7 @@ export async function updateSession(request: NextRequest) {
       .select("role")
       .eq("id", user.id)
       .maybeSingle();
-    const role = String(prof?.role ?? user.user_metadata?.role ?? "").toLowerCase();
+    const role = String(prof?.role ?? user.app_metadata?.role ?? "").toLowerCase();
     redirectUrl.pathname = role === "admin" ? "/dashboard" : "/dashboard/profile";
     return NextResponse.redirect(redirectUrl);
   }
