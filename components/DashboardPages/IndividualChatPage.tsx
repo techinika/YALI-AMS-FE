@@ -24,12 +24,14 @@ import {
   getOrCreateDirectConversation,
   listConversationMessages,
   listMyConversations,
+  searchConversationMessages,
   sendMessage,
   subscribeToConversation,
   type ChatMessage,
   type ConversationSummary,
 } from "@/lib/data/chat";
-import { listProfiles } from "@/lib/data/profiles";
+import { getMyProfile, listProfiles } from "@/lib/data/profiles";
+import { loadChatLastReadMap, saveChatLastRead } from "@/lib/utils/chat-read";
 import { toastError } from "@/lib/toast";
 
 dayjs.extend(relativeTime);
@@ -89,10 +91,25 @@ export default function IndividualChatPage() {
   const [chatSearch, setChatSearch] = useState("");
   const [userSearch, setUserSearch] = useState("");
   const [messageSearch, setMessageSearch] = useState("");
+  const [debouncedMessageSearch, setDebouncedMessageSearch] = useState("");
   const [showMobileMsgSearch, setShowMobileMsgSearch] = useState(false);
   const [draft, setDraft] = useState("");
+  const [lastReadMap, setLastReadMap] = useState<Record<string, string>>({});
+  const messagesScrollRef = useRef<HTMLDivElement>(null);
   const endRef = useRef<HTMLDivElement>(null);
   const lastMessageId = useRef<string | null>(null);
+
+  useEffect(() => {
+    const timer = setTimeout(() => setDebouncedMessageSearch(messageSearch.trim()), 300);
+    return () => clearTimeout(timer);
+  }, [messageSearch]);
+
+  useEffect(() => {
+    const frame = requestAnimationFrame(() => {
+      setLastReadMap(loadChatLastReadMap(user?.id));
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [user?.id]);
 
   useEffect(() => {
     const rid = searchParams.get("rid") ?? "all";
@@ -101,6 +118,16 @@ export default function IndividualChatPage() {
       setMobileView("thread");
     }
   }, [searchParams]);
+
+  const { data: myProfile } = useQuery({
+    queryKey: ["profile", "me-chat", user?.id],
+    enabled: Boolean(user?.id),
+    staleTime: 60_000,
+    queryFn: async () => {
+      const { data } = await getMyProfile();
+      return data;
+    },
+  });
 
   const { data: conversations = [], isLoading: loadingConversations } = useQuery({
     queryKey: ["chat", "conversations"],
@@ -122,6 +149,15 @@ export default function IndividualChatPage() {
       ? community
       : conversations.find((c) => c.id === currentId) ?? null;
 
+  useEffect(() => {
+    if (!user?.id || !activeConversation?.id) return;
+    const convId = activeConversation.id;
+    const frame = requestAnimationFrame(() => {
+      setLastReadMap(saveChatLastRead(user.id, convId));
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [user?.id, activeConversation?.id]);
+
   const CHAT_PAGE_SIZE = 50;
   const pendingOptimisticRef = useRef<Array<{ id: string; content: string }>>([]);
   const [hasOlderMap, setHasOlderMap] = useState<Record<string, boolean>>({});
@@ -136,6 +172,12 @@ export default function IndividualChatPage() {
       setHasOlderMap((prev) => ({ ...prev, [id]: rows.length >= CHAT_PAGE_SIZE }));
       return rows;
     },
+  });
+
+  const { data: serverSearchResults, isFetching: searchingMessages } = useQuery({
+    queryKey: ["chat", "search", activeConversation?.id, debouncedMessageSearch],
+    enabled: Boolean(activeConversation?.id && debouncedMessageSearch.length >= 2),
+    queryFn: () => searchConversationMessages(activeConversation!.id, debouncedMessageSearch, 50),
   });
 
   const [hydratedConvKey, setHydratedConvKey] = useState<string | null>(null);
@@ -182,9 +224,9 @@ export default function IndividualChatPage() {
         sender: user
           ? {
               id: user.id,
-              first_name: (user.user_metadata?.first_name as string) ?? null,
-              last_name: (user.user_metadata?.last_name as string) ?? null,
-              avatar_path: null,
+              first_name: myProfile?.first_name ?? (user.user_metadata?.first_name as string) ?? null,
+              last_name: myProfile?.last_name ?? (user.user_metadata?.last_name as string) ?? null,
+              avatar_path: myProfile?.avatar_path ?? null,
             }
           : null,
       };
@@ -237,6 +279,9 @@ export default function IndividualChatPage() {
         }
         return [...list, incoming];
       });
+      if (user?.id) {
+        setLastReadMap(saveChatLastRead(user.id, conversationId));
+      }
       qc.invalidateQueries({ queryKey: ["chat", "conversations"] });
     });
     return unsubscribe;
@@ -247,6 +292,9 @@ export default function IndividualChatPage() {
     const oldest = messages[0]?.created_at;
     if (!convId || !oldest || loadingOlder) return;
     setLoadingOlder(true);
+    const container = messagesScrollRef.current;
+    const prevHeight = container?.scrollHeight ?? 0;
+    const prevTop = container?.scrollTop ?? 0;
     try {
       const older = await listConversationMessages(convId, { limit: CHAT_PAGE_SIZE, before: oldest });
       setHasOlderMap((prev) => ({ ...prev, [convId]: older.length >= CHAT_PAGE_SIZE }));
@@ -256,6 +304,12 @@ export default function IndividualChatPage() {
           const existingIds = new Set(existing.map((m) => m.id));
           const uniqueOlder = older.filter((m) => !existingIds.has(m.id));
           return [...uniqueOlder, ...existing];
+        });
+        requestAnimationFrame(() => {
+          const el = messagesScrollRef.current;
+          if (el) {
+            el.scrollTop = prevTop + (el.scrollHeight - prevHeight);
+          }
         });
       }
     } catch {
@@ -278,12 +332,16 @@ export default function IndividualChatPage() {
     );
   }, [directConversations, chatSearch]);
 
+  const isServerSearch = debouncedMessageSearch.length >= 2;
   const displayedMessages = useMemo(() => {
+    if (isServerSearch && serverSearchResults) {
+      return [...serverSearchResults].sort((a, b) => a.created_at.localeCompare(b.created_at));
+    }
     const sorted = [...messages].sort((a, b) => a.created_at.localeCompare(b.created_at));
     const term = messageSearch.trim().toLowerCase();
     if (!term) return sorted;
     return sorted.filter((m) => m.content.toLowerCase().includes(term));
-  }, [messages, messageSearch]);
+  }, [isServerSearch, serverSearchResults, messages, messageSearch]);
 
   useEffect(() => {
     const last = displayedMessages.at(-1);
@@ -342,7 +400,7 @@ export default function IndividualChatPage() {
         disabled={false}
       />
 
-      <div className="flex h-[calc(100dvh-13.5rem)] min-h-[480px] md:h-[72vh] flex-col overflow-hidden rounded-xl border border-border bg-card md:flex-row">
+      <div className="flex h-[calc(100dvh-11rem)] min-h-[440px] md:h-[72vh] flex-col overflow-hidden rounded-xl border border-border bg-card md:flex-row">
         <aside
           aria-label="Conversations"
           className={`w-full shrink-0 flex-col border-b border-border md:flex md:w-80 md:border-b-0 md:border-r ${
@@ -408,6 +466,12 @@ export default function IndividualChatPage() {
             {filteredConversations.map((conversation) => {
               const active = currentId === conversation.id || (currentId === "all" && conversation.type === "community");
               const label = conversationTitle(conversation);
+              const lastRead = lastReadMap[conversation.id];
+              const isUnread =
+                !active &&
+                Boolean(conversation.last_message) &&
+                conversation.last_message!.sender_id !== user?.id &&
+                (!lastRead || conversation.last_message!.created_at > lastRead);
               return (
                 <li key={conversation.id}>
                   <button
@@ -416,6 +480,7 @@ export default function IndividualChatPage() {
                       const rid = conversation.type === "community" ? "all" : conversation.id;
                       setCurrentId(rid);
                       setMobileView("thread");
+                      setLastReadMap(saveChatLastRead(user?.id, conversation.id));
                       router.push(rid === "all" ? pathname : `${pathname}?rid=${rid}`);
                     }}
                     aria-current={active ? "true" : undefined}
@@ -423,7 +488,7 @@ export default function IndividualChatPage() {
                       active ? "bg-primary/10" : "hover:bg-accent"
                     }`}
                   >
-                    <span className="shrink-0">
+                    <span className="relative shrink-0">
                       {conversation.type === "community" ? (
                         <span className={`flex h-9 w-9 items-center justify-center rounded-full ${active ? "bg-primary text-primary-foreground" : "bg-muted text-primary"}`}>
                           <Users className="h-4 w-4" aria-hidden="true" />
@@ -431,10 +496,19 @@ export default function IndividualChatPage() {
                       ) : (
                         <Avatar name={label} src={conversation.peer?.avatar_path} />
                       )}
+                      {isUnread && (
+                        <span
+                          className="absolute -right-0.5 -top-0.5 h-2.5 w-2.5 rounded-full bg-primary ring-2 ring-card"
+                          aria-label="Unread messages"
+                        />
+                      )}
                     </span>
                     <span className="min-w-0 flex-1">
-                      <span className={`block truncate text-sm font-semibold ${active ? "text-primary" : "text-foreground"}`}>{label}</span>
-                      <span className="block truncate text-xs text-muted-foreground">
+                      <span className="flex items-center justify-between gap-2">
+                        <span className={`truncate text-sm ${isUnread ? "font-bold text-foreground" : active ? "font-semibold text-primary" : "font-semibold text-foreground"}`}>{label}</span>
+                        {isUnread && <span className="h-2 w-2 shrink-0 rounded-full bg-primary" aria-hidden="true" />}
+                      </span>
+                      <span className={`block truncate text-xs ${isUnread ? "font-medium text-foreground" : "text-muted-foreground"}`}>
                         {conversation.last_message?.content ?? (conversation.type === "community" ? "Start the conversation..." : "New conversation.")}
                       </span>
                     </span>
@@ -507,8 +581,24 @@ export default function IndividualChatPage() {
             )}
           </header>
 
-          <div className="flex-1 space-y-4 overflow-y-auto bg-muted/25 p-3.5 sm:p-5">
-            {!loadingMessages && activeConversation?.id && hasOlderMap[activeConversation.id] && (
+          <div ref={messagesScrollRef} className="flex-1 space-y-4 overflow-y-auto bg-muted/25 p-3.5 sm:p-5">
+            {isServerSearch && (
+              <div className="flex items-center justify-between gap-2 rounded-lg border border-border bg-card px-3 py-2 text-xs text-muted-foreground">
+                <span>
+                  {searchingMessages
+                    ? `Searching conversation history for "${debouncedMessageSearch}"...`
+                    : `Showing ${displayedMessages.length} matching message${displayedMessages.length === 1 ? "" : "s"} across conversation history`}
+                </span>
+                <button
+                  type="button"
+                  onClick={() => setMessageSearch("")}
+                  className="font-semibold text-primary hover:underline"
+                >
+                  Clear
+                </button>
+              </div>
+            )}
+            {!loadingMessages && !isServerSearch && activeConversation?.id && hasOlderMap[activeConversation.id] && (
               <div className="flex justify-center">
                 <button
                   type="button"

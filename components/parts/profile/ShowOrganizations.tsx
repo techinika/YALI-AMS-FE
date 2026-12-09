@@ -9,9 +9,11 @@ import { useCurrentUser } from "@/lib/data/use-current-user";
 export const NoOrg = ({
   organizations,
   targetId,
+  organizationsLoading = false,
 }: {
   organizations: any[];
   targetId: string;
+  organizationsLoading?: boolean;
 }) => {
   const { user, role } = useCurrentUser();
   const [orgLinkModalOpen, setOrgLinkModalOpen] = useState(false);
@@ -25,6 +27,7 @@ export const NoOrg = ({
           closeModal={() => setOrgLinkModalOpen(false)}
           organizations={organizations ?? []}
           userId={targetId}
+          isLoading={organizationsLoading}
         />
       )}
       <Building2 className="w-10 h-10 text-muted-foreground mb-3" aria-hidden="true" />
@@ -54,16 +57,18 @@ export const ShowOrganizationOnProfile = ({
   orgs,
   targetId,
   allOrganizations,
+  allOrganizationsLoading = false,
 }: {
   orgs: any[];
   targetId: string;
   allOrganizations: any[];
+  allOrganizationsLoading?: boolean;
 }) => {
   const { user } = useCurrentUser();
   const isSelf = targetId === user?.id;
 
   if (orgs.length === 0) {
-    return <NoOrg organizations={allOrganizations} targetId={targetId} />;
+    return <NoOrg organizations={allOrganizations} targetId={targetId} organizationsLoading={allOrganizationsLoading} />;
   }
 
   return (

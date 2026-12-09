@@ -1,7 +1,8 @@
 "use client";
 
 import { X } from "lucide-react";
-import { ReactNode, useEffect } from "react";
+import { ReactNode, useRef } from "react";
+import { useModalAccessibility } from "@/lib/hooks/use-modal-a11y";
 
 interface ModalProps {
   children: ReactNode;
@@ -16,18 +17,8 @@ export default function Modal({
   title,
   size = "md",
 }: ModalProps) {
-  useEffect(() => {
-    const handler = (e: KeyboardEvent) => {
-      if (e.key === "Escape") onClose();
-    };
-    const prevOverflow = document.body.style.overflow;
-    document.body.style.overflow = "hidden";
-    window.addEventListener("keydown", handler);
-    return () => {
-      document.body.style.overflow = prevOverflow;
-      window.removeEventListener("keydown", handler);
-    };
-  }, [onClose]);
+  const dialogRef = useRef<HTMLDivElement>(null);
+  useModalAccessibility(true, dialogRef, onClose);
 
   const sizeClasses = {
     sm: "sm:max-w-sm",
@@ -44,7 +35,9 @@ export default function Modal({
       onClick={onClose}
     >
       <div
-        className={`relative w-full ${sizeClasses[size]} flex max-h-[90dvh] flex-col rounded-t-2xl sm:rounded-2xl bg-card border border-border shadow-xl`}
+        ref={dialogRef}
+        tabIndex={-1}
+        className={`relative w-full ${sizeClasses[size]} flex max-h-[90dvh] flex-col rounded-t-2xl sm:rounded-2xl bg-card border border-border shadow-xl focus:outline-none`}
         onClick={(e) => e.stopPropagation()}
       >
         {title && (

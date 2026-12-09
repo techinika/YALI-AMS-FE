@@ -42,6 +42,20 @@ export async function createCohort(input: { name: string; description?: string |
   return data as CohortRow;
 }
 
+export async function updateCohort(id: number, input: { name: string; description?: string | null }) {
+  const supabase = getSupabaseBrowserClient();
+  const name = input.name.trim();
+  if (!name) throw new Error("Cohort name is required.");
+  const { data, error } = await supabase
+    .from("cohorts")
+    .update({ name, description: input.description?.trim() || null })
+    .eq("id", id)
+    .select("id, name, description, created_at")
+    .single();
+  if (error) throw error;
+  return data as CohortRow;
+}
+
 export async function deleteCohort(id: number) {
   const supabase = getSupabaseBrowserClient();
   return supabase.from("cohorts").delete().eq("id", id);
@@ -65,6 +79,20 @@ export async function createTrack(input: { name: string }) {
   return data as TrackRow;
 }
 
+export async function updateTrack(id: string, input: { name: string }) {
+  const supabase = getSupabaseBrowserClient();
+  const name = input.name.trim();
+  if (!name) throw new Error("Track name is required.");
+  const { data, error } = await supabase
+    .from("tracks")
+    .update({ name })
+    .eq("id", id)
+    .select("id, name, created_at")
+    .single();
+  if (error) throw error;
+  return data as TrackRow;
+}
+
 export async function deleteTrack(id: string) {
   const supabase = getSupabaseBrowserClient();
   return supabase.from("tracks").delete().eq("id", id);
@@ -82,6 +110,20 @@ export async function createWorkingSector(input: { name: string }) {
   const { data, error } = await supabase
     .from("working_sectors")
     .insert({ name })
+    .select("id, name, created_at")
+    .single();
+  if (error) throw error;
+  return data as WorkingSectorRow;
+}
+
+export async function updateWorkingSector(id: string, input: { name: string }) {
+  const supabase = getSupabaseBrowserClient();
+  const name = input.name.trim();
+  if (!name) throw new Error("Working sector name is required.");
+  const { data, error } = await supabase
+    .from("working_sectors")
+    .update({ name })
+    .eq("id", id)
     .select("id, name, created_at")
     .single();
   if (error) throw error;

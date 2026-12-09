@@ -30,6 +30,7 @@ import { fileToAvatar, updateMember } from "@/lib/data/members-admin";
 import { generateProfileBio } from "@/lib/data/matchmaking";
 import { toastError, toastSuccess } from "@/lib/toast";
 import { readStoredDraft, useFormAutoSave } from "@/lib/hooks/use-form-autosave";
+import { validateAvatarFile } from "@/lib/utils/avatar";
 
 type FormValues = {
   firstName: string;
@@ -158,7 +159,7 @@ export default function UpdateProfilePage() {
       return (data ?? []) as any[];
     },
   });
-  const { data: organizations = [] } = useQuery({
+  const { data: organizations = [], isLoading: orgsLoading } = useQuery({
     queryKey: ["organizations"],
     queryFn: async () => {
       const { data, error } = await listOrganizations();
@@ -248,14 +249,33 @@ export default function UpdateProfilePage() {
     } else if (values.countryId && !values.stateId) {
       next.stateId = "State or province is required.";
     }
-    const url = /^(https?:\/\/)[^\s]+$/i;
-    if (values.linkedin && !url.test(values.linkedin)) next.linkedin = "Enter a valid URL.";
-    if (values.twitter && !url.test(values.twitter)) next.twitter = "Enter a valid URL.";
-    if (values.instagram && !url.test(values.instagram)) next.instagram = "Enter a valid URL.";
-    if (values.facebook && !url.test(values.facebook)) next.facebook = "Enter a valid URL.";
+    const isHttpUrl = (val: string) => {
+      try {
+        const parsed = new URL(val.trim());
+        return parsed.protocol === "http:" || parsed.protocol === "https:";
+      } catch {
+        return false;
+      }
+    };
+    if (values.linkedin && !isHttpUrl(values.linkedin)) next.linkedin = "Enter a valid URL starting with https://.";
+    if (values.twitter && !isHttpUrl(values.twitter)) next.twitter = "Enter a valid URL starting with https://.";
+    if (values.instagram && !isHttpUrl(values.instagram)) next.instagram = "Enter a valid URL starting with https://.";
+    if (values.facebook && !isHttpUrl(values.facebook)) next.facebook = "Enter a valid URL starting with https://.";
     if (values.bio.length > 500) next.bio = "Bio cannot exceed 500 characters.";
     setErrors(next);
-    return Object.keys(next).length === 0;
+    const errorKeys = Object.keys(next) as (keyof FormValues)[];
+    if (errorKeys.length > 0) {
+      setActiveTab(0);
+      const firstKey = errorKeys[0];
+      requestAnimationFrame(() => {
+        const el = document.getElementById(String(firstKey));
+        if (el) {
+          el.scrollIntoView({ behavior: "smooth", block: "center" });
+          el.focus?.();
+        }
+      });
+    }
+    return errorKeys.length === 0;
   };
 
   const save = useMutation({
@@ -288,7 +308,7 @@ export default function UpdateProfilePage() {
         },
         avatar
       );
-      if (error) throw new Error("Could not save the profile.");
+      if (error) throw new Error(typeof error === "string" ? error : "Could not save the profile.");
     },
     onSuccess: async () => {
       clearDraft();
@@ -387,14 +407,14 @@ export default function UpdateProfilePage() {
           <PhoneInputTailwind id="phoneNumber" label="Phone number" value={values.phoneNumber} onChange={update("phoneNumber")} error={!!errors.phoneNumber} helperText={errors.phoneNumber} />
           <PhoneInputTailwind id="whatsAppNumber" label="WhatsApp number" value={values.whatsAppNumber} onChange={update("whatsAppNumber")} error={!!errors.whatsAppNumber} helperText={errors.whatsAppNumber} />
           <Combobox label="Gender" value={values.genderId} onChange={select("genderId")} options={genders.map(toOption)} placeholder="Select gender" />
-          <Combobox label="Resident country" value={values.countryId} onChange={select("countryId")} options={countries.map(toOption)} error={errors.countryId} required />
+          <Combobox id="countryId" label="Resident country" value={values.countryId} onChange={select("countryId")} options={countries.map(toOption)} error={errors.countryId} required />
           {values.countryId && values.countryId !== "RW" && (
-            <Combobox label="State / province" value={values.stateId} onChange={select("stateId")} options={states.map(toOption)} error={errors.stateId} required />
+            <Combobox id="stateId" label="State / province" value={values.stateId} onChange={select("stateId")} options={states.map(toOption)} error={errors.stateId} required />
           )}
           {values.countryId === "RW" && (
             <>
-              <Combobox label="District" value={values.districtId} onChange={select("districtId")} options={districts.map(toOption)} error={errors.districtId} required />
-              <Combobox label="Sector" value={values.sectorId} onChange={select("sectorId")} options={sectors.map(toOption)} error={errors.sectorId} required />
+              <Combobox id="districtId" label="District" value={values.districtId} onChange={select("districtId")} options={districts.map(toOption)} error={errors.districtId} required />
+              <Combobox id="sectorId" label="Sector" value={values.sectorId} onChange={select("sectorId")} options={sectors.map(toOption)} error={errors.sectorId} required />
             </>
           )}
           <Combobox label="Cohort" value={values.cohortId} onChange={select("cohortId")} options={cohorts.map(toOption)} placeholder="Select cohort" />
@@ -411,13 +431,13 @@ export default function UpdateProfilePage() {
       label: "Initiatives (founded)",
       statusText: String(founded.length),
       complete: false,
-      content: <ShowOrganizationToUpdate orgs={founded} userId={targetId} refetch={() => qc.invalidateQueries({ queryKey: ["user-organizations", targetId] })} organizations={organizations} />,
+      content: <ShowOrganizationToUpdate orgs={founded} userId={targetId} refetch={() => qc.invalidateQueries({ queryKey: ["user-organizations", targetId] })} organizations={organizations} organizationsLoading={orgsLoading} />,
     },
     {
       label: "Employment",
       statusText: String(employed.length),
       complete: false,
-      content: <ShowOrganizationToUpdate orgs={employed} userId={targetId} refetch={() => qc.invalidateQueries({ queryKey: ["user-organizations", targetId] })} organizations={organizations} />,
+      content: <ShowOrganizationToUpdate orgs={employed} userId={targetId} refetch={() => qc.invalidateQueries({ queryKey: ["user-organizations", targetId] })} organizations={organizations} organizationsLoading={orgsLoading} />,
     },
   ];
 
@@ -478,11 +498,17 @@ export default function UpdateProfilePage() {
                 ref={fileInputRef}
                 id="profile-image-upload"
                 type="file"
-                accept="image/*"
+                accept="image/jpeg,image/png,image/webp,image/gif"
                 className="sr-only"
                 onChange={(e) => {
                   const file = e.target.files?.[0];
                   if (!file) return;
+                  const validationError = validateAvatarFile(file);
+                  if (validationError) {
+                    toastError(validationError);
+                    e.target.value = "";
+                    return;
+                  }
                   setAvatarFile(file);
                   setAvatarRemoved(false);
                   const reader = new FileReader();
@@ -598,10 +624,35 @@ export default function UpdateProfilePage() {
               {tabs.map((tab, index) => (
                 <button
                   key={tab.label}
+                  id={`update-profile-tab-${index}`}
                   type="button"
                   role="tab"
+                  tabIndex={index === activeTab ? 0 : -1}
                   aria-selected={index === activeTab}
+                  aria-controls={`update-profile-tabpanel-${index}`}
                   onClick={() => setActiveTab(index)}
+                  onKeyDown={(e) => {
+                    if (e.key === "ArrowRight") {
+                      e.preventDefault();
+                      const next = (index + 1) % tabs.length;
+                      setActiveTab(next);
+                      document.getElementById(`update-profile-tab-${next}`)?.focus();
+                    } else if (e.key === "ArrowLeft") {
+                      e.preventDefault();
+                      const prev = (index - 1 + tabs.length) % tabs.length;
+                      setActiveTab(prev);
+                      document.getElementById(`update-profile-tab-${prev}`)?.focus();
+                    } else if (e.key === "Home") {
+                      e.preventDefault();
+                      setActiveTab(0);
+                      document.getElementById("update-profile-tab-0")?.focus();
+                    } else if (e.key === "End") {
+                      e.preventDefault();
+                      const last = tabs.length - 1;
+                      setActiveTab(last);
+                      document.getElementById(`update-profile-tab-${last}`)?.focus();
+                    }
+                  }}
                   className={`inline-flex min-h-[44px] shrink-0 items-center gap-2 whitespace-nowrap px-4 py-3 text-sm font-medium border-b-2 transition-colors cursor-pointer ${
                     index === activeTab
                       ? "border-primary font-semibold text-primary"
@@ -625,7 +676,14 @@ export default function UpdateProfilePage() {
               ))}
             </div>
           </div>
-          <div className="mt-5" role="tabpanel">{tabs[activeTab].content}</div>
+          <div
+            id={`update-profile-tabpanel-${activeTab}`}
+            aria-labelledby={`update-profile-tab-${activeTab}`}
+            className="mt-5"
+            role="tabpanel"
+          >
+            {tabs[activeTab].content}
+          </div>
         </div>
 
         <div className="mt-8 flex justify-end border-t border-border pt-4">

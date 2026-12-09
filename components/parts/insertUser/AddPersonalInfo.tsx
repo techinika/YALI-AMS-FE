@@ -20,6 +20,8 @@ import { PhoneInputTailwind } from "@/components/ui/tail-phone";
 import { Combobox } from "@/components/ui/combobox";
 import { Button } from "@/components/ui/Button";
 import { TailwindAlert } from "@/components/ui/tail0alert";
+import { toastError } from "@/lib/toast";
+import { validateAvatarFile } from "@/lib/utils/avatar";
 
 interface FormValues {
   bio: string;
@@ -335,14 +337,19 @@ function AddPersonalInfo({
 
   const handleFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
-    if (file) {
-      setImageData(file);
-      const reader = new FileReader();
-      reader.onloadend = () => {
-        setImagePreview(reader.result as string);
-      };
-      reader.readAsDataURL(file);
+    if (!file) return;
+    const validationError = validateAvatarFile(file);
+    if (validationError) {
+      toastError(validationError);
+      e.target.value = "";
+      return;
     }
+    setImageData(file);
+    const reader = new FileReader();
+    reader.onloadend = () => {
+      setImagePreview(reader.result as string);
+    };
+    reader.readAsDataURL(file);
   };
 
   const handleSubmit = async (e: React.FormEvent) => {
@@ -425,7 +432,7 @@ function AddPersonalInfo({
             type="file"
             className="sr-only"
             onChange={handleFileChange}
-            accept="image/*"
+            accept="image/jpeg,image/png,image/webp,image/gif"
           />
         </label>
         {imagePreview && (

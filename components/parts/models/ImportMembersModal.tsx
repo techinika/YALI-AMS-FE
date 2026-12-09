@@ -2,12 +2,29 @@
 
 import { importMembers, type NewMemberInput } from "@/lib/data/members-admin";
 import { toastError, toastSuccess } from "@/lib/toast";
-import React, { useState, ChangeEvent, useMemo, useEffect } from "react";
+import React, { useState, ChangeEvent, useMemo, useRef } from "react";
 import { useQueryClient } from "@tanstack/react-query";
-import { AlertCircle, CloudUpload, Loader2, Upload, X } from "lucide-react";
+import { AlertCircle, CheckCircle2, CloudUpload, Download, Loader2, Upload, X } from "lucide-react";
+import { useModalAccessibility } from "@/lib/hooks/use-modal-a11y";
 
 interface ImportUsersModalProps {
   closeModal: () => void;
+}
+
+const CHUNK_SIZE = 25;
+
+type ImportSummary = {
+  created: number;
+  emailsSent: number;
+  emailConfigured: boolean;
+  failed: { row: number; email: string; error: string }[];
+  emailFailures: { email: string; error: string }[];
+};
+
+function csvCell(value: unknown) {
+  const text = value === null || value === undefined ? "" : String(value);
+  const safe = /^[=+\-@\t\r]/.test(text) ? `'${text}` : text;
+  return `"${safe.replace(/"/g, '""')}"`;
 }
 
 const parseCSV = (text: string): string[][] => {
@@ -112,19 +129,11 @@ const ImportUsersModal: React.FC<ImportUsersModalProps> = ({ closeModal }) => {
   const [isUploading, setIsUploading] = useState(false);
   const [sendEmails, setSendEmails] = useState(true);
   const [uploadError, setUploadError] = useState<string | null>(null);
+  const [progress, setProgress] = useState<{ processed: number; total: number } | null>(null);
+  const [importSummary, setImportSummary] = useState<ImportSummary | null>(null);
+  const dialogRef = useRef<HTMLDivElement>(null);
 
-  useEffect(() => {
-    const handler = (e: KeyboardEvent) => {
-      if (e.key === "Escape" && !isUploading) closeModal();
-    };
-    const prevOverflow = document.body.style.overflow;
-    document.body.style.overflow = "hidden";
-    window.addEventListener("keydown", handler);
-    return () => {
-      document.body.style.overflow = prevOverflow;
-      window.removeEventListener("keydown", handler);
-    };
-  }, [closeModal, isUploading]);
+  useModalAccessibility(true, dialogRef, closeModal, isUploading);
 
   const handleFileChange = (e: ChangeEvent<HTMLInputElement>) => {
     const selectedFile = e.target.files?.[0];
@@ -138,6 +147,8 @@ const ImportUsersModal: React.FC<ImportUsersModalProps> = ({ closeModal }) => {
       }
       setFile(selectedFile);
       setUploadError(null);
+      setImportSummary(null);
+      setProgress(null);
       handlePreview(selectedFile);
     }
   };
@@ -281,6 +292,7 @@ const ImportUsersModal: React.FC<ImportUsersModalProps> = ({ closeModal }) => {
 
     setIsUploading(true);
     setUploadError(null);
+    setImportSummary(null);
 
     try {
       if (previewData.length > 500) {
@@ -288,25 +300,59 @@ const ImportUsersModal: React.FC<ImportUsersModalProps> = ({ closeModal }) => {
         return;
       }
       const rows = previewData.map(mapImportRow);
-      const result = await importMembers(rows, { sendEmails });
-      if (result.created > 0) {
+      const total = rows.length;
+      setProgress({ processed: 0, total });
+
+      const aggregated: ImportSummary = {
+        created: 0,
+        emailsSent: 0,
+        emailConfigured: true,
+        failed: [],
+        emailFailures: [],
+      };
+
+      for (let start = 0; start < rows.length; start += CHUNK_SIZE) {
+        const chunk = rows.slice(start, start + CHUNK_SIZE);
+        const result = await importMembers(chunk, { sendEmails });
+        aggregated.created += result.created;
+        aggregated.emailsSent += result.emailsSent;
+        aggregated.emailConfigured = aggregated.emailConfigured && result.emailConfigured;
+        for (const failure of result.failed) {
+          const absoluteRow = start + failure.row;
+          const rawEmail = rows[absoluteRow - 1]?.email ?? "";
+          aggregated.failed.push({
+            row: absoluteRow,
+            email: rawEmail,
+            error: failure.error,
+          });
+        }
+        aggregated.emailFailures.push(...result.emailFailures);
+        setProgress({ processed: Math.min(start + chunk.length, total), total });
+      }
+
+      if (aggregated.created > 0) {
         await qc.invalidateQueries({ queryKey: ["profiles"] });
       }
-      const summary = [
-        `${result.created} imported`,
-        result.emailsSent > 0 ? `${result.emailsSent} invitation emails sent` : null,
-        result.failed.length > 0 ? `${result.failed.length} rows failed` : null,
-        result.emailFailures.length > 0 ? `${result.emailFailures.length} emails failed` : null,
+
+      const summaryText = [
+        `${aggregated.created} imported`,
+        aggregated.emailsSent > 0 ? `${aggregated.emailsSent} invitation emails sent` : null,
+        aggregated.failed.length > 0 ? `${aggregated.failed.length} rows failed` : null,
+        aggregated.emailFailures.length > 0 ? `${aggregated.emailFailures.length} emails failed` : null,
       ].filter(Boolean).join(", ");
 
-      if (result.failed.length > 0 || result.emailFailures.length > 0) {
-        toastError(`${summary}. Check your file and retry failed rows.`);
-      } else if (sendEmails && result.emailsSent === 0) {
-        toastSuccess(`${result.created} members imported as invited. Invitation emails are not configured.`);
-      } else if (result.emailsSent > 0) {
-        toastSuccess(`${summary}.`);
+      if (aggregated.failed.length > 0 || aggregated.emailFailures.length > 0) {
+        toastError(`${summaryText}. Review the report below.`);
+        setImportSummary(aggregated);
+        return;
+      }
+
+      if (sendEmails && !aggregated.emailConfigured) {
+        toastSuccess(`${aggregated.created} members imported as invited. Invitation emails are not configured.`);
+      } else if (aggregated.emailsSent > 0) {
+        toastSuccess(`${summaryText}.`);
       } else {
-        toastSuccess(`${result.created} members imported as invited. Send their set-password links from the Members page.`);
+        toastSuccess(`${aggregated.created} members imported as invited. Send their set-password links from the Members page.`);
       }
       setFile(null);
       setPreviewData([]);
@@ -318,6 +364,25 @@ const ImportUsersModal: React.FC<ImportUsersModalProps> = ({ closeModal }) => {
     } finally {
       setIsUploading(false);
     }
+  };
+
+  const downloadErrorReport = () => {
+    if (!importSummary) return;
+    const header = ["Type", "Data Row", "Email", "Error"];
+    const lines = [
+      ...importSummary.failed.map((f) => ["Row Import", String(f.row), f.email, f.error]),
+      ...importSummary.emailFailures.map((ef) => ["Invitation Email", "-", ef.email, ef.error]),
+    ];
+    const csv = [header, ...lines].map((line) => line.map(csvCell).join(",")).join("\n");
+    const blob = new Blob([csv], { type: "text/csv;charset=utf-8;" });
+    const url = URL.createObjectURL(blob);
+    const anchor = document.createElement("a");
+    anchor.href = url;
+    anchor.download = `import-errors-${new Date().toISOString().slice(0, 10)}.csv`;
+    document.body.appendChild(anchor);
+    anchor.click();
+    anchor.remove();
+    URL.revokeObjectURL(url);
   };
 
   const headers = useMemo(() => {
@@ -336,7 +401,9 @@ const ImportUsersModal: React.FC<ImportUsersModalProps> = ({ closeModal }) => {
       onClick={() => !isUploading && closeModal()}
     >
       <div
-        className="relative flex max-h-[90dvh] w-full sm:max-w-4xl flex-col overflow-hidden rounded-t-2xl sm:rounded-2xl border border-border bg-card text-left shadow-xl"
+        ref={dialogRef}
+        tabIndex={-1}
+        className="relative flex max-h-[90dvh] w-full sm:max-w-4xl flex-col overflow-hidden rounded-t-2xl sm:rounded-2xl border border-border bg-card text-left shadow-xl focus:outline-none"
         onClick={(e) => e.stopPropagation()}
       >
         <div className="flex shrink-0 justify-between items-center px-5 sm:px-6 py-4 border-b border-border">
@@ -407,7 +474,70 @@ const ImportUsersModal: React.FC<ImportUsersModalProps> = ({ closeModal }) => {
             </div>
           )}
 
-          {previewData.length > 0 && (
+          {isUploading && progress && (
+            <div className="rounded-xl border border-border bg-muted/40 p-4 space-y-2">
+              <div className="flex items-center justify-between text-xs font-medium text-foreground tabular-nums">
+                <span>Importing members...</span>
+                <span>
+                  {progress.processed} / {progress.total} ({Math.round((progress.processed / progress.total) * 100)}%)
+                </span>
+              </div>
+              <div
+                role="progressbar"
+                aria-valuemin={0}
+                aria-valuemax={progress.total}
+                aria-valuenow={progress.processed}
+                className="h-2 w-full overflow-hidden rounded-full bg-muted"
+              >
+                <div
+                  className="h-full rounded-full bg-primary transition-all duration-300"
+                  style={{ width: `${Math.round((progress.processed / progress.total) * 100)}%` }}
+                />
+              </div>
+            </div>
+          )}
+
+          {importSummary && (
+            <div className="rounded-xl border border-amber-200 bg-amber-50/70 p-4 space-y-3">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="flex items-center gap-2 text-sm font-semibold text-foreground">
+                  <CheckCircle2 className="h-4 w-4 text-emerald-600 shrink-0" aria-hidden="true" />
+                  <span>
+                    {importSummary.created} created
+                    {importSummary.emailsSent > 0 ? ` · ${importSummary.emailsSent} emails sent` : ""}
+                    {importSummary.failed.length > 0 ? ` · ${importSummary.failed.length} rows failed` : ""}
+                    {importSummary.emailFailures.length > 0 ? ` · ${importSummary.emailFailures.length} emails failed` : ""}
+                  </span>
+                </div>
+                <button
+                  type="button"
+                  onClick={downloadErrorReport}
+                  className="inline-flex min-h-[38px] items-center gap-1.5 rounded-lg border border-border bg-card px-3 py-1.5 text-xs font-semibold text-foreground hover:bg-accent"
+                >
+                  <Download className="h-3.5 w-3.5" aria-hidden="true" />
+                  Download error report (CSV)
+                </button>
+              </div>
+              <div className="max-h-40 overflow-y-auto rounded-lg border border-border bg-card divide-y divide-border text-xs">
+                {importSummary.failed.map((item, idx) => (
+                  <div key={`row-${idx}`} className="px-3 py-2 flex items-start justify-between gap-2">
+                    <span className="font-medium text-foreground">
+                      Row {item.row}{item.email ? ` (${item.email})` : ""}
+                    </span>
+                    <span className="text-red-700 text-right">{item.error}</span>
+                  </div>
+                ))}
+                {importSummary.emailFailures.map((item, idx) => (
+                  <div key={`email-${idx}`} className="px-3 py-2 flex items-start justify-between gap-2">
+                    <span className="font-medium text-foreground">Email: {item.email}</span>
+                    <span className="text-amber-800 text-right">{item.error}</span>
+                  </div>
+                ))}
+              </div>
+            </div>
+          )}
+
+          {previewData.length > 0 && !importSummary && (
             <div>
               <h4 className="text-sm font-semibold text-foreground mb-2 tabular-nums">
                 Preview ({previewData.length} members)
@@ -463,23 +593,25 @@ const ImportUsersModal: React.FC<ImportUsersModalProps> = ({ closeModal }) => {
             disabled={isUploading}
             className="min-h-[44px] px-5 py-2 text-sm font-semibold text-foreground bg-card border border-border rounded-lg hover:bg-accent transition-colors"
           >
-            Cancel
+            {importSummary ? "Close" : "Cancel"}
           </button>
-          <button
-            type="button"
-            onClick={handleConfirm}
-            disabled={previewData.length === 0 || isUploading}
-            className="min-h-[44px] px-5 py-2 text-sm font-semibold text-primary-foreground bg-primary rounded-lg hover:bg-primary/90 transition-colors inline-flex items-center justify-center gap-2 disabled:opacity-50 disabled:cursor-not-allowed tabular-nums"
-          >
-            {isUploading ? (
-              <>
-                <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />
-                Importing...
-              </>
-            ) : (
-              `Confirm Import (${previewData.length})`
-            )}
-          </button>
+          {!importSummary && (
+            <button
+              type="button"
+              onClick={handleConfirm}
+              disabled={previewData.length === 0 || isUploading}
+              className="min-h-[44px] px-5 py-2 text-sm font-semibold text-primary-foreground bg-primary rounded-lg hover:bg-primary/90 transition-colors inline-flex items-center justify-center gap-2 disabled:opacity-50 disabled:cursor-not-allowed tabular-nums"
+            >
+              {isUploading ? (
+                <>
+                  <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />
+                  Importing...
+                </>
+              ) : (
+                `Confirm Import (${previewData.length})`
+              )}
+            </button>
+          )}
         </div>
       </div>
     </div>

@@ -17,11 +17,13 @@ export const ShowOrganizationToUpdate = ({
   userId,
   refetch,
   organizations,
+  organizationsLoading = false,
 }: {
   orgs: any[];
   userId: string;
   refetch: any;
   organizations: any[];
+  organizationsLoading?: boolean;
 }) => {
   const router = useRouter();
   const queryClient = useQueryClient();
@@ -64,7 +66,7 @@ export const ShowOrganizationToUpdate = ({
   };
 
   if (orgs.length === 0) {
-    return <NoOrg organizations={organizations} targetId={userId} />;
+    return <NoOrg organizations={organizations} targetId={userId} organizationsLoading={organizationsLoading} />;
   }
 
   return (
@@ -85,6 +87,7 @@ export const ShowOrganizationToUpdate = ({
           closeModal={() => setOrgLinkModalOpen(false)}
           organizations={organizations ?? []}
           userId={userId}
+          isLoading={organizationsLoading}
         />
       )}
 

@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { Check, Search, X } from "lucide-react";
 import { AutoSaveStatus } from "@/components/parts/AutoSaveStatus";
@@ -8,6 +8,7 @@ import { createGroupConversation } from "@/lib/data/chat";
 import { listProfiles } from "@/lib/data/profiles";
 import { toastError, toastSuccess } from "@/lib/toast";
 import { readStoredDraft, useFormAutoSave } from "@/lib/hooks/use-form-autosave";
+import { useModalAccessibility } from "@/lib/hooks/use-modal-a11y";
 
 type MemberLike = {
   id: string;
@@ -39,6 +40,9 @@ function CreateGroupChat({
   const [search, setSearch] = useState("");
   const [selected, setSelected] = useState<string[]>([]);
   const [hydrated, setHydrated] = useState(false);
+  const dialogRef = useRef<HTMLDivElement>(null);
+
+  useModalAccessibility(true, dialogRef, () => setShowCreateModal(false));
 
   const initialMemberIds = useMemo(() => members.map((m) => m.id), [members]);
   const draftBaseline = useMemo(
@@ -68,19 +72,6 @@ function CreateGroupChat({
     markRestored(hasRestored);
     setHydrated(true);
   }, [initialMemberIds, markRestored]);
-
-  useEffect(() => {
-    const handler = (e: KeyboardEvent) => {
-      if (e.key === "Escape") setShowCreateModal(false);
-    };
-    const prevOverflow = document.body.style.overflow;
-    document.body.style.overflow = "hidden";
-    window.addEventListener("keydown", handler);
-    return () => {
-      document.body.style.overflow = prevOverflow;
-      window.removeEventListener("keydown", handler);
-    };
-  }, [setShowCreateModal]);
 
   const { data: directory = [] } = useQuery({
     queryKey: ["chat", "directory", "group", search],
@@ -122,7 +113,9 @@ function CreateGroupChat({
       onClick={() => setShowCreateModal(false)}
     >
       <div
-        className="flex max-h-[90dvh] w-full sm:max-w-lg flex-col overflow-hidden rounded-t-2xl sm:rounded-2xl border border-border bg-card shadow-xl"
+        ref={dialogRef}
+        tabIndex={-1}
+        className="flex max-h-[90dvh] w-full sm:max-w-lg flex-col overflow-hidden rounded-t-2xl sm:rounded-2xl border border-border bg-card shadow-xl focus:outline-none"
         onClick={(e) => e.stopPropagation()}
       >
         <div className="flex shrink-0 items-start justify-between border-b border-border px-5 py-4">

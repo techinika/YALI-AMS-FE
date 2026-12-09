@@ -6,7 +6,12 @@ import dayjs from "dayjs";
 import relativeTime from "dayjs/plugin/relativeTime";
 import { useRouter } from "next/navigation";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { listMyNotifications, markNotificationOpened } from "@/lib/data/notifications";
+import {
+  listMyNotifications,
+  markNotificationOpened,
+  subscribeToMyNotifications,
+} from "@/lib/data/notifications";
+import { useCurrentUser } from "@/lib/data/use-current-user";
 import { stripHtmlToText } from "@/lib/notifications/format";
 
 dayjs.extend(relativeTime);
@@ -19,22 +24,36 @@ const NotificationBell = React.memo(() => {
   const containerRef = useRef<HTMLDivElement>(null);
   const qc = useQueryClient();
 
+  const { user } = useCurrentUser();
+
   const { data } = useQuery({
     queryKey: ["notifications", "me"],
     queryFn: async () => {
-      const { data, error } = await listMyNotifications();
+      const { data, error } = await listMyNotifications({ limit: 50 });
       if (error) throw error;
       return (data ?? []) as Noti[];
     },
     refetchInterval: 30000,
   });
 
+  useEffect(() => {
+    if (!user?.id) return;
+    return subscribeToMyNotifications(user.id, (incoming) => {
+      qc.setQueryData<Noti[]>(["notifications", "me"], (prev) => {
+        const list = prev ?? [];
+        if (list.some((n) => n.id === incoming.id)) return list;
+        return [incoming, ...list];
+      });
+      qc.invalidateQueries({ queryKey: ["notifications"] });
+    });
+  }, [user?.id, qc]);
+
   const openMutation = useMutation({
     mutationFn: async (id: string) => {
       const { error } = await markNotificationOpened(id);
       if (error) throw error;
     },
-    onSuccess: () => qc.invalidateQueries({ queryKey: ["notifications", "me"] }),
+    onSuccess: () => qc.invalidateQueries({ queryKey: ["notifications"] }),
   });
 
   const unread = useMemo(() => (data ?? []).filter((n) => !n.opened), [data]);

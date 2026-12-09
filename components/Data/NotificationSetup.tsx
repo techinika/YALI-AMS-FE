@@ -9,6 +9,7 @@ import { Button } from "../ui/Button";
 import { toastError, toastSuccess, toastWarning } from "@/lib/toast";
 import RichTextEditor from "../ui/rich-text-editor";
 import { readStoredDraft, useFormAutoSave } from "@/lib/hooks/use-form-autosave";
+import { parseNotificationActions, sanitizeNotificationHtml } from "@/lib/notifications/format";
 import {
   listNotificationTemplates,
   updateNotificationTemplate,
@@ -197,6 +198,43 @@ export default function NotificationSetup() {
                   ))}
                 </div>
               </fieldset>
+
+              <div className="rounded-xl border border-border bg-card p-4 space-y-3">
+                <div className="flex items-center justify-between border-b border-border pb-2">
+                  <p className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">
+                    Live preview
+                  </p>
+                  <span className="text-[11px] text-muted-foreground">
+                    Sample variable: [name] → Aline
+                  </span>
+                </div>
+                <div
+                  className="prose prose-sm max-w-none leading-relaxed text-foreground [&_a]:text-primary [&_a]:underline"
+                  dangerouslySetInnerHTML={{
+                    __html: sanitizeNotificationHtml(message.replace(/\[name\]/gi, "Aline")),
+                  }}
+                />
+                {(() => {
+                  const previewActions = parseNotificationActions(linkIds.join("+"));
+                  if (previewActions.length === 0) return null;
+                  return (
+                    <div className="flex flex-wrap gap-2 pt-1">
+                      {previewActions.map((act) => (
+                        <span
+                          key={act.id}
+                          className={`inline-flex min-h-[36px] items-center rounded-lg px-4 py-1.5 text-xs font-semibold ${
+                            act.kind === "dismiss"
+                              ? "border border-border bg-background text-foreground"
+                              : "bg-primary text-primary-foreground"
+                          }`}
+                        >
+                          {act.label}
+                        </span>
+                      ))}
+                    </div>
+                  );
+                })()}
+              </div>
             </div>
           ) : (
             <div className="flex flex-1 items-center justify-center p-10 text-center text-sm text-muted-foreground">

@@ -1,11 +1,12 @@
 "use client";
 import { inviteMember } from "@/lib/data/members-admin";
 import { toastError, toastSuccess } from "@/lib/toast";
-import React, { useEffect, useMemo, useState } from "react";
+import React, { useEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { Loader2, Mail, Send, User, X } from "lucide-react";
 import { AutoSaveStatus } from "@/components/parts/AutoSaveStatus";
 import { readStoredDraft, useFormAutoSave } from "@/lib/hooks/use-form-autosave";
+import { useModalAccessibility } from "@/lib/hooks/use-modal-a11y";
 
 interface InviteUserModalProps {
   isOpen: boolean;
@@ -26,6 +27,9 @@ const InviteUserModal: React.FC<InviteUserModalProps> = ({
   const [error, setError] = useState("");
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [hydratedOpen, setHydratedOpen] = useState(false);
+  const dialogRef = useRef<HTMLDivElement>(null);
+
+  useModalAccessibility(isOpen, dialogRef, onClose, isSubmitting);
 
   const draftValues = useMemo(() => ({ name, email }), [name, email]);
   const { lastSavedAt, hasDraft, restoredFromDraft, markRestored, clearDraft } = useFormAutoSave({
@@ -53,20 +57,6 @@ const InviteUserModal: React.FC<InviteUserModalProps> = ({
     }
     setHydratedOpen(true);
   }, [isOpen, markRestored]);
-
-  useEffect(() => {
-    if (!isOpen) return;
-    const handler = (e: KeyboardEvent) => {
-      if (e.key === "Escape" && !isSubmitting) onClose();
-    };
-    const prevOverflow = document.body.style.overflow;
-    document.body.style.overflow = "hidden";
-    window.addEventListener("keydown", handler);
-    return () => {
-      document.body.style.overflow = prevOverflow;
-      window.removeEventListener("keydown", handler);
-    };
-  }, [isOpen, isSubmitting, onClose]);
 
   if (!isOpen || typeof document === "undefined") {
     return null;
@@ -120,7 +110,9 @@ const InviteUserModal: React.FC<InviteUserModalProps> = ({
       onClick={() => !isSubmitting && onClose()}
     >
       <div
-        className="bg-card border border-border rounded-t-2xl sm:rounded-2xl shadow-xl w-full sm:max-w-md max-h-[90dvh] flex flex-col"
+        ref={dialogRef}
+        tabIndex={-1}
+        className="bg-card border border-border rounded-t-2xl sm:rounded-2xl shadow-xl w-full sm:max-w-md max-h-[90dvh] flex flex-col focus:outline-none"
         onClick={(e) => e.stopPropagation()}
       >
         <div className="flex justify-between items-center border-b border-border px-5 sm:px-6 py-4">

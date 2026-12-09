@@ -57,7 +57,13 @@ export async function updateSession(request: NextRequest) {
 
   if (user && isAuthRoute && !isResetRoute && !isAuthCallbackRoute) {
     const redirectUrl = request.nextUrl.clone();
-    redirectUrl.pathname = "/dashboard";
+    const { data: prof } = await supabase
+      .from("profiles")
+      .select("role")
+      .eq("id", user.id)
+      .maybeSingle();
+    const role = String(prof?.role ?? user.user_metadata?.role ?? "").toLowerCase();
+    redirectUrl.pathname = role === "admin" ? "/dashboard" : "/dashboard/profile";
     return NextResponse.redirect(redirectUrl);
   }
 

@@ -102,6 +102,34 @@ export async function listConversationMessages(
   return rows;
 }
 
+export async function searchConversationMessages(
+  conversationId: string,
+  searchQuery: string,
+  limit = 50
+) {
+  const trimmed = searchQuery.trim();
+  if (!trimmed) return [] as ChatMessage[];
+  const escaped = trimmed.replace(/[%_]/g, "\\$&");
+
+  const supabase = getSupabaseBrowserClient();
+  const { data, error } = await supabase
+    .from("messages")
+    .select(MESSAGE_SELECT)
+    .eq("conversation_id", conversationId)
+    .ilike("content", `%${escaped}%`)
+    .order("created_at", { ascending: true })
+    .limit(limit);
+
+  if (error) throw error;
+  const rows = ((data ?? []) as unknown) as ChatMessage[];
+  for (const row of rows) {
+    if (row.sender?.id) {
+      senderProfileCache.set(row.sender.id, row.sender);
+    }
+  }
+  return rows;
+}
+
 export async function sendMessage(conversationId: string, content: string) {
   const supabase = getSupabaseBrowserClient();
   const { data: auth } = await supabase.auth.getUser();

@@ -29,10 +29,10 @@ export default function DashboardError({
           Try again
         </button>
         <Link
-          href="/dashboard"
+          href="/dashboard/profile"
           className="inline-flex items-center justify-center rounded-xl border border-border bg-card px-4 py-2.5 text-sm font-semibold text-foreground hover:bg-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
         >
-          Go to dashboard
+          Go to profile
         </Link>
       </div>
     </div>

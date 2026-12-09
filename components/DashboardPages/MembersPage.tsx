@@ -21,7 +21,8 @@ import { useCurrentUser } from "@/lib/data/use-current-user";
 
 function csvCell(value: unknown) {
   const text = value === null || value === undefined ? "" : String(value);
-  return `"${text.replace(/"/g, '""')}"`;
+  const safe = /^[=+\-@\t\r]/.test(text) ? `'${text}` : text;
+  return `"${safe.replace(/"/g, '""')}"`;
 }
 
 function StatusIndicator({ status }: { status?: string }) {

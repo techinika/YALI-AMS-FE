@@ -2,7 +2,7 @@
 
 import { TailwindInput } from "@/components/ui/TailInput";
 import { TailwindSelect } from "@/components/ui/tail-select";
-import { Check, Search } from "lucide-react";
+import { Check, Loader2, Search } from "lucide-react";
 
 export function LinkOrganization({
   filtered,
@@ -10,12 +10,14 @@ export function LinkOrganization({
   query,
   formData,
   setFormData,
+  isLoading = false,
 }: {
   filtered: any[];
   setQuery: (q: string) => void;
   query: string;
   formData: any;
   setFormData: React.Dispatch<React.SetStateAction<any>>;
+  isLoading?: boolean;
 }) {
   return (
     <div className="p-4 sm:p-5 space-y-4">
@@ -31,10 +33,18 @@ export function LinkOrganization({
         />
       </div>
 
-      {filtered.length > 0 ? (
+      {isLoading ? (
+        <div className="border border-border bg-card rounded-lg p-6 flex items-center justify-center gap-2 text-sm text-muted-foreground">
+          <Loader2 className="w-4 h-4 animate-spin text-primary" aria-hidden="true" />
+          <span>Loading organizations...</span>
+        </div>
+      ) : filtered.length > 0 ? (
         <div className="border border-border bg-card rounded-lg divide-y divide-border max-h-48 overflow-auto">
           {filtered.map((org) => {
             const selected = String(formData?.orgId) === String(org?.id);
+            const locationLabel = [org?.district?.name || org?.state?.name, org?.country?.name || org?.country_id]
+              .filter(Boolean)
+              .join(", ");
             return (
               <button
                 key={org.id}
@@ -50,7 +60,14 @@ export function LinkOrganization({
                   selected ? "bg-primary/10 text-primary font-semibold" : "text-foreground hover:bg-accent"
                 }`}
               >
-                <span className="truncate">{org.name}</span>
+                <div className="min-w-0">
+                  <span className="block truncate">{org.name}</span>
+                  {locationLabel && (
+                    <span className="block truncate text-xs font-normal text-muted-foreground">
+                      {locationLabel}
+                    </span>
+                  )}
+                </div>
                 {selected && <Check className="w-4 h-4 shrink-0 text-primary" aria-hidden="true" />}
               </button>
             );
@@ -58,7 +75,7 @@ export function LinkOrganization({
         </div>
       ) : (
         <div className="border border-border bg-card rounded-lg p-4 text-center text-sm text-muted-foreground">
-          <p>No organization found.</p>
+          <p>{query.trim() ? "No matching organization found." : "No organizations available yet."}</p>
         </div>
       )}
 

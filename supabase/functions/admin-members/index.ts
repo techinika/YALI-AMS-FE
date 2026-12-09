@@ -25,16 +25,53 @@ import { createClient } from "npm:@supabase/supabase-js@2";
 import { invitationEmail, testEmail } from "../_shared/email-templates.ts";
 import { resendConfigured, sendEmail, sendEmailBatch } from "../_shared/resend.ts";
 
-const corsHeaders = {
-  "Access-Control-Allow-Origin": "*",
-  "Access-Control-Allow-Headers": "authorization, x-client-info, apikey, content-type",
-  "Access-Control-Allow-Methods": "POST, OPTIONS",
-};
+function parseAllowedOrigins(): string[] {
+  const candidates = [
+    Deno.env.get("APP_URL"),
+    Deno.env.get("SITE_URL"),
+    Deno.env.get("NEXT_PUBLIC_SITE_URL"),
+    ...(Deno.env.get("ALLOWED_ORIGINS")?.split(",") ?? []),
+  ];
+  return candidates
+    .map((value) => (value ?? "").trim().replace(/\/+$/, ""))
+    .filter((value) => /^https?:\/\//i.test(value));
+}
 
-function json(body: unknown, status = 200) {
+function isAllowedOrigin(origin: string | null): origin is string {
+  if (!origin) return false;
+  const normalized = origin.trim().replace(/\/+$/, "");
+  const configured = parseAllowedOrigins();
+  if (configured.includes(normalized)) return true;
+  try {
+    const url = new URL(normalized);
+    if (url.protocol === "http:" && (url.hostname === "localhost" || url.hostname === "127.0.0.1")) {
+      return true;
+    }
+    if (configured.length === 0 && url.protocol === "https:" && url.hostname.endsWith(".run.app")) {
+      return true;
+    }
+  } catch {
+    return false;
+  }
+  return false;
+}
+
+function buildCorsHeaders(req?: Request): Record<string, string> {
+  const reqOrigin = req?.headers.get("origin")?.trim() ?? null;
+  const fallbackOrigin = parseAllowedOrigins()[0] ?? "http://localhost:3000";
+  const allowOrigin = isAllowedOrigin(reqOrigin) ? reqOrigin : fallbackOrigin;
+  return {
+    "Access-Control-Allow-Origin": allowOrigin,
+    "Access-Control-Allow-Headers": "authorization, x-client-info, apikey, content-type",
+    "Access-Control-Allow-Methods": "POST, OPTIONS",
+    "Vary": "Origin",
+  };
+}
+
+function jsonResponse(body: unknown, status = 200, req?: Request) {
   return new Response(JSON.stringify(body), {
     status,
-    headers: { ...corsHeaders, "Content-Type": "application/json" },
+    headers: { ...buildCorsHeaders(req), "Content-Type": "application/json" },
   });
 }
 
@@ -60,9 +97,14 @@ function isEmail(value: string) {
 }
 
 function resolveAppUrl(req: Request): string {
-  const configured = Deno.env.get("APP_URL")?.trim() || Deno.env.get("SITE_URL")?.trim();
-  const origin = configured || req.headers.get("origin") || "http://localhost:3000";
-  return origin.replace(/\/+$/, "");
+  const configured =
+    Deno.env.get("APP_URL")?.trim() ||
+    Deno.env.get("SITE_URL")?.trim() ||
+    Deno.env.get("NEXT_PUBLIC_SITE_URL")?.trim();
+  if (configured) return configured.replace(/\/+$/, "");
+  const reqOrigin = req.headers.get("origin");
+  if (isAllowedOrigin(reqOrigin)) return reqOrigin.replace(/\/+$/, "");
+  return "http://localhost:3000";
 }
 
 function decodeAvatar(avatar: unknown): { bytes: Uint8Array; type: string; ext: string } | null {
@@ -72,15 +114,24 @@ function decodeAvatar(avatar: unknown): { bytes: Uint8Array; type: string; ext: 
   const contentType = type && type.startsWith("image/") ? type : "image/jpeg";
   const ext = contentType === "image/png" ? "png" : contentType === "image/webp" ? "webp" : contentType === "image/gif" ? "gif" : "jpg";
   const base64 = data.includes(",") ? data.slice(data.indexOf(",") + 1) : data;
-  const binary = atob(base64);
+  let binary = "";
+  try {
+    binary = atob(base64);
+  } catch {
+    throw new Error("Invalid profile picture data.");
+  }
   const bytes = new Uint8Array(binary.length);
   for (let i = 0; i < binary.length; i++) bytes[i] = binary.charCodeAt(i);
-  if (bytes.byteLength === 0 || bytes.byteLength > 3 * 1024 * 1024) return null;
+  if (bytes.byteLength === 0) return null;
+  if (bytes.byteLength > 3 * 1024 * 1024) {
+    throw new Error("Profile picture must be 3 MB or smaller.");
+  }
   return { bytes, type: contentType, ext: name?.includes(".") ? name.split(".").pop()! : ext };
 }
 
 Deno.serve(async (req) => {
-  if (req.method === "OPTIONS") return new Response("ok", { headers: corsHeaders });
+  const json = (body: unknown, status = 200) => jsonResponse(body, status, req);
+  if (req.method === "OPTIONS") return new Response("ok", { headers: buildCorsHeaders(req) });
   if (req.method !== "POST") return json({ error: "Method not allowed" }, 405);
 
   const supabaseUrl = Deno.env.get("SUPABASE_URL");
@@ -135,9 +186,27 @@ Deno.serve(async (req) => {
       return { title: "ACCOUNT: Your new account has been created!", message, opened: false };
     };
 
+    type LookupCache = Record<string, Map<string, string | number>>;
+
+    const preloadLookups = async (): Promise<LookupCache> => {
+      const tables = ["genders", "cohorts", "tracks", "countries", "districts", "sectors", "states"];
+      const entries = await Promise.all(
+        tables.map(async (table) => {
+          const { data } = await admin.from(table).select("id, name");
+          const map = new Map<string, string | number>();
+          for (const row of (data ?? []) as Array<{ id: string | number; name?: string | null }>) {
+            const key = (row.name ?? "").trim().toLowerCase();
+            if (key && !map.has(key)) map.set(key, row.id);
+          }
+          return [table, map] as const;
+        })
+      );
+      return Object.fromEntries(entries);
+    };
+
     const createMember = async (
       input: Record<string, unknown>,
-      options?: { inviteLink?: boolean; sendEmail?: boolean }
+      options?: { inviteLink?: boolean; sendEmail?: boolean; lookups?: LookupCache }
     ) => {
       const email = clean(input.email)?.toLowerCase();
       const firstName = clean(input.firstName);
@@ -154,6 +223,8 @@ Deno.serve(async (req) => {
       const lookupId = async (table: string, value: unknown): Promise<string | number | null> => {
         const term = clean(value);
         if (!term) return null;
+        const cached = options?.lookups?.[table];
+        if (cached) return cached.get(term.toLowerCase()) ?? null;
         const { data } = await admin.from(table).select("id").ilike("name", term).limit(1).maybeSingle();
         return (data?.id as string | number | undefined) ?? null;
       };
@@ -438,10 +509,11 @@ Deno.serve(async (req) => {
       const pendingEmails: { to: string; subject: string; html: string; text: string }[] = [];
       const emailFailures: { email: string; error: string }[] = [];
 
+      const lookups = await preloadLookups();
       for (let index = 0; index < rows.length; index++) {
         try {
           const row = rows[index] as Record<string, unknown>;
-          const result = await createMember(row, { inviteLink: sendEmails, sendEmail: false });
+          const result = await createMember(row, { inviteLink: sendEmails, sendEmail: false, lookups });
           created.push({ row: index + 1, userId: result.userId as string, email: result.email });
           if (sendEmails) {
             if (result.inviteLink) {

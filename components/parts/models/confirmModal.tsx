@@ -1,9 +1,10 @@
 "use client";
 
-import React, { useEffect } from "react";
+import React, { useRef } from "react";
 import { AlertTriangle, Loader2, X } from "lucide-react";
 import { createPortal } from "react-dom";
 import { ModalButton } from "@/components/ui/modal-button";
+import { useModalAccessibility } from "@/lib/hooks/use-modal-a11y";
 
 interface ConfirmModalProps {
   closeModal: () => void;
@@ -24,18 +25,8 @@ function ConfirmModal({
   cancelText,
   isLoading = false,
 }: ConfirmModalProps) {
-  useEffect(() => {
-    const handler = (e: KeyboardEvent) => {
-      if (e.key === "Escape" && !isLoading) closeModal();
-    };
-    const prevOverflow = document.body.style.overflow;
-    document.body.style.overflow = "hidden";
-    window.addEventListener("keydown", handler);
-    return () => {
-      document.body.style.overflow = prevOverflow;
-      window.removeEventListener("keydown", handler);
-    };
-  }, [closeModal, isLoading]);
+  const dialogRef = useRef<HTMLDivElement>(null);
+  useModalAccessibility(true, dialogRef, closeModal, isLoading);
 
   if (typeof window === "undefined") return null;
 
@@ -48,7 +39,9 @@ function ConfirmModal({
       onClick={() => !isLoading && closeModal()}
     >
       <div
-        className="relative w-full sm:max-w-md max-h-[90dvh] overflow-y-auto rounded-t-2xl sm:rounded-2xl bg-card border border-border p-5 sm:p-6 text-left shadow-xl"
+        ref={dialogRef}
+        tabIndex={-1}
+        className="relative w-full sm:max-w-md max-h-[90dvh] overflow-y-auto rounded-t-2xl sm:rounded-2xl bg-card border border-border p-5 sm:p-6 text-left shadow-xl focus:outline-none"
         onClick={(e) => e.stopPropagation()}
       >
         <button

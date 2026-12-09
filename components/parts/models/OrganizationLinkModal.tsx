@@ -4,13 +4,14 @@ import { ModalButton } from "@/components/ui/modal-button";
 import { AutoSaveStatus } from "@/components/parts/AutoSaveStatus";
 import { toastError, toastSuccess } from "@/lib/toast";
 import { useRouter } from "next/navigation";
-import React, { useEffect, useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { X } from "lucide-react";
 import LinkOrganization from "../update/LinkOrganization";
 import { associateUserToOrganization } from "@/lib/data/organizations";
 import { useQueryClient } from "@tanstack/react-query";
 import { readStoredDraft, useFormAutoSave } from "@/lib/hooks/use-form-autosave";
+import { useModalAccessibility } from "@/lib/hooks/use-modal-a11y";
 
 type Organization = {
   id: string;
@@ -21,6 +22,7 @@ interface OrganizationLinkModalProps {
   closeModal: () => void;
   organizations?: Organization[];
   userId: string;
+  isLoading?: boolean;
 }
 
 const emptyLinkForm = {
@@ -33,6 +35,7 @@ export default function OrganizationLinkModal({
   closeModal,
   organizations = [],
   userId,
+  isLoading = false,
 }: OrganizationLinkModalProps) {
   const router = useRouter();
   const queryClient = useQueryClient();
@@ -40,6 +43,9 @@ export default function OrganizationLinkModal({
   const [saving, setSaving] = useState(false);
   const [query, setQuery] = useState("");
   const [hydrated, setHydrated] = useState(false);
+  const dialogRef = useRef<HTMLDivElement>(null);
+
+  useModalAccessibility(true, dialogRef, closeModal, saving);
 
   const draftKey = userId ? `yali.draft.link-org.${userId}` : null;
   const { lastSavedAt, hasDraft, restoredFromDraft, markRestored, clearDraft } = useFormAutoSave({
@@ -59,19 +65,6 @@ export default function OrganizationLinkModal({
     }
     setHydrated(true);
   }, [draftKey, markRestored]);
-
-  useEffect(() => {
-    const handler = (e: KeyboardEvent) => {
-      if (e.key === "Escape" && !saving) closeModal();
-    };
-    const prevOverflow = document.body.style.overflow;
-    document.body.style.overflow = "hidden";
-    window.addEventListener("keydown", handler);
-    return () => {
-      document.body.style.overflow = prevOverflow;
-      window.removeEventListener("keydown", handler);
-    };
-  }, [closeModal, saving]);
 
   const filtered = React.useMemo(() => {
     return organizations.filter((org) =>
@@ -118,7 +111,9 @@ export default function OrganizationLinkModal({
       onClick={() => !saving && closeModal()}
     >
       <div
-        className="relative flex max-h-[90dvh] w-full sm:max-w-3xl flex-col overflow-hidden rounded-t-2xl sm:rounded-2xl border border-border bg-card shadow-xl"
+        ref={dialogRef}
+        tabIndex={-1}
+        className="relative flex max-h-[90dvh] w-full sm:max-w-3xl flex-col overflow-hidden rounded-t-2xl sm:rounded-2xl border border-border bg-card shadow-xl focus:outline-none"
         onClick={(e) => e.stopPropagation()}
       >
         <div className="flex shrink-0 items-start justify-between px-5 sm:px-6 py-4 border-b border-border">
@@ -159,6 +154,7 @@ export default function OrganizationLinkModal({
               setFormData={setFormData}
               query={query}
               setQuery={setQuery}
+              isLoading={isLoading}
             />
           </div>
         </div>

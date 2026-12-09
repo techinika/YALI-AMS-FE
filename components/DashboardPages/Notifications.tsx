@@ -1,15 +1,20 @@
 "use client";
 
-import React, { useCallback, useEffect, useMemo, useState } from "react";
+import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import dayjs from "dayjs";
 import relativeTime from "dayjs/plugin/relativeTime";
-import { Bell, ArrowLeft, AlertTriangle, Settings, Clock, RefreshCw } from "lucide-react";
+import { Bell, ArrowLeft, AlertTriangle, CheckCheck, Clock, RefreshCw } from "lucide-react";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { PageHeader } from "../parts/PageHeader";
 import { NotificationSkeleton } from "../ui/skeleton";
-import { listMyNotifications, markNotificationOpened } from "@/lib/data/notifications";
+import {
+  listMyNotifications,
+  markAllNotificationsOpened,
+  markNotificationOpened,
+} from "@/lib/data/notifications";
 import { parseNotificationActions, sanitizeNotificationHtml } from "@/lib/notifications/format";
+import { toastError, toastSuccess } from "@/lib/toast";
 
 dayjs.extend(relativeTime);
 
@@ -40,14 +45,19 @@ function Notifications() {
   const searchParams = useSearchParams();
   const deepLinkId = searchParams.get("id");
   const [currentNotificationId, setCurrentNotificationId] = useState<string | null>(deepLinkId);
+  const [limit, setLimit] = useState(50);
+  const markedRef = useRef<Set<string>>(new Set());
   const qc = useQueryClient();
 
-  const { data, isLoading, isError, refetch } = useQuery({
-    queryKey: ["notifications", "me"],
+  const { data: result, isLoading, isFetching, isError, refetch } = useQuery({
+    queryKey: ["notifications", "me", limit],
     queryFn: async () => {
-      const { data, error } = await listMyNotifications();
+      const { data, error, count } = await listMyNotifications({ limit, offset: 0 });
       if (error) throw error;
-      return (data ?? []) as NotificationItem[];
+      return {
+        items: (data ?? []) as NotificationItem[],
+        total: count ?? (data?.length ?? 0),
+      };
     },
   });
 
@@ -56,13 +66,31 @@ function Notifications() {
       const { error } = await markNotificationOpened(id);
       if (error) throw error;
     },
-    onSuccess: () => qc.invalidateQueries({ queryKey: ["notifications", "me"] }),
+    onSuccess: () => qc.invalidateQueries({ queryKey: ["notifications"] }),
+  });
+
+  const markAllMutation = useMutation({
+    mutationFn: async () => {
+      const { error } = await markAllNotificationsOpened();
+      if (error) throw error;
+    },
+    onSuccess: async () => {
+      await qc.invalidateQueries({ queryKey: ["notifications"] });
+      toastSuccess("All notifications marked as read.");
+    },
+    onError: () => toastError("Could not mark notifications as read."),
   });
 
   const sortedNotifications = useMemo(
-    () => [...(data ?? [])].sort((a, b) => new Date(b.created_at).getTime() - new Date(a.created_at).getTime()),
-    [data]
+    () => [...(result?.items ?? [])].sort((a, b) => new Date(b.created_at).getTime() - new Date(a.created_at).getTime()),
+    [result?.items]
   );
+  const totalNotifications = result?.total ?? sortedNotifications.length;
+  const unreadCount = useMemo(
+    () => sortedNotifications.filter((n) => !n.opened).length,
+    [sortedNotifications]
+  );
+  const hasMore = sortedNotifications.length < totalNotifications;
 
   const selectedNotification = useMemo(
     () => sortedNotifications.find((n) => n.id === currentNotificationId),
@@ -73,7 +101,10 @@ function Notifications() {
     async (id: string) => {
       setCurrentNotificationId(id);
       const n = sortedNotifications.find((x) => x.id === id);
-      if (n && !n.opened) openMutation.mutate(id);
+      if (n && !n.opened && !markedRef.current.has(id)) {
+        markedRef.current.add(id);
+        openMutation.mutate(id);
+      }
     },
     [sortedNotifications, openMutation]
   );
@@ -85,7 +116,10 @@ function Notifications() {
       const target = sortedNotifications.find((n) => n.id === deepLinkId);
       if (target) {
         setCurrentNotificationId(target.id);
-        if (!target.opened) openMutation.mutate(target.id);
+        if (!target.opened && !markedRef.current.has(target.id)) {
+          markedRef.current.add(target.id);
+          openMutation.mutate(target.id);
+        }
         return;
       }
     }
@@ -102,11 +136,11 @@ function Notifications() {
       <PageHeader
         title="Notifications"
         description="Access system messages, alerts, and updates related to your account."
-        actionTitle=""
-        onAction={() => {}}
-        Icon={Settings}
-        loading={false}
-        disabled={true}
+        actionTitle="Mark all read"
+        onAction={() => markAllMutation.mutate()}
+        Icon={CheckCheck}
+        loading={markAllMutation.isPending}
+        disabled={unreadCount === 0}
       />
 
       <div className="flex flex-col lg:flex-row bg-card border border-border rounded-xl overflow-hidden min-h-[480px] lg:h-[72vh]">
@@ -119,7 +153,7 @@ function Notifications() {
           <div className="sticky top-0 bg-muted/50 backdrop-blur-sm z-10 px-4 py-3.5 border-b border-border flex items-center justify-between">
             <h2 className="text-base font-bold text-foreground">Inbox</h2>
             <span className="text-xs font-medium text-muted-foreground tabular-nums">
-              {sortedNotifications.filter((n) => !n.opened).length} unread
+              {unreadCount} unread
             </span>
           </div>
 
@@ -182,6 +216,18 @@ function Notifications() {
                   </button>
                 );
               })}
+            {!isLoading && !isError && hasMore && (
+              <div className="p-3 text-center">
+                <button
+                  type="button"
+                  onClick={() => setLimit((prev) => prev + 50)}
+                  disabled={isFetching}
+                  className="inline-flex min-h-[40px] w-full items-center justify-center rounded-lg border border-border bg-card px-4 py-2 text-xs font-semibold text-foreground hover:bg-accent disabled:opacity-60"
+                >
+                  {isFetching ? "Loading older..." : `Load older (${totalNotifications - sortedNotifications.length} remaining)`}
+                </button>
+              </div>
+            )}
           </div>
         </aside>
 

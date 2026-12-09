@@ -3,8 +3,9 @@
 import { useEffect, useMemo, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import dayjs from "dayjs";
-import { Trash2 } from "lucide-react";
+import { Check, Edit2, Trash2, X } from "lucide-react";
 import { AutoSaveStatus } from "../parts/AutoSaveStatus";
+import ConfirmModal from "../parts/models/confirmModal";
 import { CustomInputError } from "../ui/input-error";
 import { toastError, toastSuccess } from "@/lib/toast";
 import { readStoredDraft, useFormAutoSave } from "@/lib/hooks/use-form-autosave";
@@ -13,6 +14,7 @@ import {
   deleteCohort,
   isDefaultReference,
   listCohortsAdmin,
+  updateCohort,
 } from "@/lib/data/reference-admin";
 
 const COHORT_DRAFT_KEY = "yali.draft.data.cohort";
@@ -24,6 +26,10 @@ export default function Cohorts() {
   const [description, setDescription] = useState("");
   const [errors, setErrors] = useState<{ name?: string; description?: string }>({});
   const [hydrated, setHydrated] = useState(false);
+  const [editingId, setEditingId] = useState<number | null>(null);
+  const [editName, setEditName] = useState("");
+  const [editDescription, setEditDescription] = useState("");
+  const [deleteTarget, setDeleteTarget] = useState<{ id: number; name: string } | null>(null);
 
   const draftValues = useMemo(() => ({ name, description }), [name, description]);
   const { lastSavedAt, hasDraft, restoredFromDraft, markRestored, clearDraft } = useFormAutoSave({
@@ -68,13 +74,29 @@ export default function Cohorts() {
   });
 
   const remove = useMutation({
-    mutationFn: deleteCohort,
+    mutationFn: async (id: number) => {
+      const { error } = await deleteCohort(id);
+      if (error) throw error;
+    },
     onSuccess: async () => {
       await qc.invalidateQueries({ queryKey: ["admin", "cohorts"] });
       await qc.invalidateQueries({ queryKey: ["ref", "cohorts"] });
+      setDeleteTarget(null);
       toastSuccess("Cohort deleted successfully!");
     },
     onError: (error: Error) => toastError(error.message || "Failed to delete cohort."),
+  });
+
+  const update = useMutation({
+    mutationFn: ({ id, name: nextName, description: nextDesc }: { id: number; name: string; description: string }) =>
+      updateCohort(id, { name: nextName, description: nextDesc }),
+    onSuccess: async () => {
+      setEditingId(null);
+      await qc.invalidateQueries({ queryKey: ["admin", "cohorts"] });
+      await qc.invalidateQueries({ queryKey: ["ref", "cohorts"] });
+      toastSuccess("Cohort updated successfully!");
+    },
+    onError: (error: Error) => toastError(error.message || "Failed to update cohort."),
   });
 
   const handleSubmit = (e: React.FormEvent) => {
@@ -89,6 +111,17 @@ export default function Cohorts() {
 
   return (
     <div className="rounded-xl border border-border bg-card p-5 sm:p-6">
+      {deleteTarget && (
+        <ConfirmModal
+          title="Delete cohort"
+          description={`Are you sure you want to delete "${deleteTarget.name}"? Members in this cohort may need to be reassigned.`}
+          confirmText="Delete"
+          cancelText="Cancel"
+          isLoading={remove.isPending}
+          action={() => remove.mutate(deleteTarget.id)}
+          closeModal={() => !remove.isPending && setDeleteTarget(null)}
+        />
+      )}
       <div className="flex flex-col gap-5 lg:flex-row">
         <section aria-labelledby="add-cohort" className="h-fit rounded-xl border border-border bg-background p-4 sm:p-5 lg:w-1/3">
           <h2 id="add-cohort" className="mb-4 border-b border-border pb-2 text-base font-semibold text-foreground">
@@ -164,24 +197,78 @@ export default function Cohorts() {
               <div className="space-y-2.5 md:hidden">
                 {cohorts.map((cohort) => {
                   const isDefault = isDefaultReference(cohort.name);
+                  const isEditing = editingId === cohort.id;
                   return (
-                    <div key={cohort.id} className="flex items-start justify-between gap-3 rounded-lg border border-border bg-card p-3.5">
-                      <div className="min-w-0">
-                        <p className="text-sm font-semibold text-foreground truncate">{cohort.name}</p>
-                        <p className="text-xs text-muted-foreground line-clamp-2 mt-0.5">{cohort.description || "—"}</p>
-                        <p className="text-[11px] text-muted-foreground mt-1 tabular-nums">
-                          {cohort.created_at ? dayjs(cohort.created_at).format("DD-MM-YYYY") : "—"}
-                        </p>
-                      </div>
-                      <button
-                        type="button"
-                        onClick={() => remove.mutate(cohort.id)}
-                        disabled={isDefault || remove.isPending}
-                        aria-label={isDefault ? "Default cohort cannot be deleted" : `Delete ${cohort.name}`}
-                        className="inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-lg bg-red-600 text-white transition hover:bg-red-700 disabled:cursor-not-allowed disabled:bg-muted disabled:text-muted-foreground"
-                      >
-                        <Trash2 className="h-4 w-4" aria-hidden="true" />
-                      </button>
+                    <div key={cohort.id} className="rounded-lg border border-border bg-card p-3.5 space-y-2.5">
+                      {isEditing ? (
+                        <div className="space-y-2">
+                          <input
+                            type="text"
+                            aria-label="Cohort name"
+                            value={editName}
+                            onChange={(e) => setEditName(e.target.value)}
+                            className="w-full min-h-[40px] rounded-lg border border-input bg-background px-3 py-1.5 text-sm text-foreground"
+                          />
+                          <textarea
+                            rows={2}
+                            aria-label="Cohort description"
+                            value={editDescription}
+                            onChange={(e) => setEditDescription(e.target.value)}
+                            className="w-full rounded-lg border border-input bg-background px-3 py-1.5 text-sm text-foreground"
+                          />
+                          <div className="flex justify-end gap-2">
+                            <button
+                              type="button"
+                              onClick={() => setEditingId(null)}
+                              className="inline-flex min-h-[38px] items-center gap-1 rounded-lg border border-border px-3 text-xs font-semibold text-foreground hover:bg-accent"
+                            >
+                              <X className="h-3.5 w-3.5" aria-hidden="true" /> Cancel
+                            </button>
+                            <button
+                              type="button"
+                              disabled={update.isPending || !editName.trim()}
+                              onClick={() => update.mutate({ id: cohort.id, name: editName, description: editDescription })}
+                              className="inline-flex min-h-[38px] items-center gap-1 rounded-lg bg-primary px-3 text-xs font-semibold text-primary-foreground hover:bg-primary/90 disabled:opacity-50"
+                            >
+                              <Check className="h-3.5 w-3.5" aria-hidden="true" /> Save
+                            </button>
+                          </div>
+                        </div>
+                      ) : (
+                        <div className="flex items-start justify-between gap-3">
+                          <div className="min-w-0">
+                            <p className="text-sm font-semibold text-foreground truncate">{cohort.name}</p>
+                            <p className="text-xs text-muted-foreground line-clamp-2 mt-0.5">{cohort.description || "—"}</p>
+                            <p className="text-[11px] text-muted-foreground mt-1 tabular-nums">
+                              {cohort.created_at ? dayjs(cohort.created_at).format("DD-MM-YYYY") : "—"}
+                            </p>
+                          </div>
+                          <div className="flex shrink-0 items-center gap-1.5">
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setEditingId(cohort.id);
+                                setEditName(cohort.name ?? "");
+                                setEditDescription(cohort.description ?? "");
+                              }}
+                              disabled={isDefault}
+                              aria-label={isDefault ? "Default cohort cannot be edited" : `Edit ${cohort.name}`}
+                              className="inline-flex h-11 w-11 items-center justify-center rounded-lg border border-border bg-card text-foreground transition hover:bg-accent disabled:cursor-not-allowed disabled:opacity-40"
+                            >
+                              <Edit2 className="h-4 w-4" aria-hidden="true" />
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => setDeleteTarget({ id: cohort.id, name: cohort.name ?? "cohort" })}
+                              disabled={isDefault || remove.isPending}
+                              aria-label={isDefault ? "Default cohort cannot be deleted" : `Delete ${cohort.name}`}
+                              className="inline-flex h-11 w-11 items-center justify-center rounded-lg bg-red-600 text-white transition hover:bg-red-700 disabled:cursor-not-allowed disabled:bg-muted disabled:text-muted-foreground"
+                            >
+                              <Trash2 className="h-4 w-4" aria-hidden="true" />
+                            </button>
+                          </div>
+                        </div>
+                      )}
                     </div>
                   );
                 })}
@@ -200,24 +287,89 @@ export default function Cohorts() {
                   <tbody className="divide-y divide-border">
                     {cohorts.map((cohort) => {
                       const isDefault = isDefaultReference(cohort.name);
+                      const isEditing = editingId === cohort.id;
                       return (
                         <tr key={cohort.id}>
-                          <td className="whitespace-nowrap px-4 py-3 font-medium text-foreground">{cohort.name}</td>
-                          <td className="max-w-xs truncate px-4 py-3 text-muted-foreground">{cohort.description || "—"}</td>
+                          <td className="px-4 py-3 font-medium text-foreground">
+                            {isEditing ? (
+                              <input
+                                type="text"
+                                aria-label="Cohort name"
+                                value={editName}
+                                onChange={(e) => setEditName(e.target.value)}
+                                className="w-full min-w-[140px] rounded-md border border-input bg-background px-2.5 py-1.5 text-sm"
+                              />
+                            ) : (
+                              <span className="whitespace-nowrap">{cohort.name}</span>
+                            )}
+                          </td>
+                          <td className="max-w-xs px-4 py-3 text-muted-foreground">
+                            {isEditing ? (
+                              <input
+                                type="text"
+                                aria-label="Cohort description"
+                                value={editDescription}
+                                onChange={(e) => setEditDescription(e.target.value)}
+                                className="w-full min-w-[180px] rounded-md border border-input bg-background px-2.5 py-1.5 text-sm text-foreground"
+                              />
+                            ) : (
+                              <span className="block truncate">{cohort.description || "—"}</span>
+                            )}
+                          </td>
                           <td className="whitespace-nowrap px-4 py-3 text-muted-foreground tabular-nums">
                             {cohort.created_at ? dayjs(cohort.created_at).format("DD-MM-YYYY") : "—"}
                           </td>
                           <td className="whitespace-nowrap px-4 py-3 text-right">
-                            <button
-                              type="button"
-                              onClick={() => remove.mutate(cohort.id)}
-                              disabled={isDefault || remove.isPending}
-                              title={isDefault ? "Cannot delete the default cohort" : "Delete cohort"}
-                              aria-label={`Delete ${cohort.name}`}
-                              className="inline-flex h-9 w-9 items-center justify-center rounded-lg bg-red-600 text-white transition hover:bg-red-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 disabled:cursor-not-allowed disabled:bg-muted disabled:text-muted-foreground"
-                            >
-                              <Trash2 className="h-4 w-4" aria-hidden="true" />
-                            </button>
+                            <div className="inline-flex items-center gap-1.5">
+                              {isEditing ? (
+                                <>
+                                  <button
+                                    type="button"
+                                    disabled={update.isPending || !editName.trim()}
+                                    onClick={() => update.mutate({ id: cohort.id, name: editName, description: editDescription })}
+                                    aria-label={`Save ${cohort.name}`}
+                                    className="inline-flex h-9 w-9 items-center justify-center rounded-lg bg-emerald-600 text-white transition hover:bg-emerald-700 disabled:opacity-50"
+                                  >
+                                    <Check className="h-4 w-4" aria-hidden="true" />
+                                  </button>
+                                  <button
+                                    type="button"
+                                    onClick={() => setEditingId(null)}
+                                    aria-label="Cancel editing"
+                                    className="inline-flex h-9 w-9 items-center justify-center rounded-lg border border-border bg-card text-foreground transition hover:bg-accent"
+                                  >
+                                    <X className="h-4 w-4" aria-hidden="true" />
+                                  </button>
+                                </>
+                              ) : (
+                                <>
+                                  <button
+                                    type="button"
+                                    onClick={() => {
+                                      setEditingId(cohort.id);
+                                      setEditName(cohort.name ?? "");
+                                      setEditDescription(cohort.description ?? "");
+                                    }}
+                                    disabled={isDefault}
+                                    title={isDefault ? "Cannot edit the default cohort" : "Edit cohort"}
+                                    aria-label={`Edit ${cohort.name}`}
+                                    className="inline-flex h-9 w-9 items-center justify-center rounded-lg border border-border bg-card text-foreground transition hover:bg-accent disabled:cursor-not-allowed disabled:opacity-40"
+                                  >
+                                    <Edit2 className="h-4 w-4" aria-hidden="true" />
+                                  </button>
+                                  <button
+                                    type="button"
+                                    onClick={() => setDeleteTarget({ id: cohort.id, name: cohort.name ?? "cohort" })}
+                                    disabled={isDefault || remove.isPending}
+                                    title={isDefault ? "Cannot delete the default cohort" : "Delete cohort"}
+                                    aria-label={`Delete ${cohort.name}`}
+                                    className="inline-flex h-9 w-9 items-center justify-center rounded-lg bg-red-600 text-white transition hover:bg-red-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 disabled:cursor-not-allowed disabled:bg-muted disabled:text-muted-foreground"
+                                  >
+                                    <Trash2 className="h-4 w-4" aria-hidden="true" />
+                                  </button>
+                                </>
+                              )}
+                            </div>
                           </td>
                         </tr>
                       );

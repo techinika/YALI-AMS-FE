@@ -52,7 +52,7 @@ function ProfilePage() {
     },
   });
 
-  const { data: allOrgsRes } = useQuery({
+  const { data: allOrgsRes, isLoading: allOrgsLoading } = useQuery({
     queryKey: ["organizations"],
     queryFn: async () => {
       const { data, error } = await listOrganizations();
@@ -112,8 +112,8 @@ function ProfilePage() {
 
   const tabs = [
     { label: "Personal Details", content: <Personal user={user} /> },
-    { label: "Initiative / Organization", content: <ShowOrganizationOnProfile orgs={foundedOrganizations} targetId={targetId} allOrganizations={allOrganizations} /> },
-    { label: "Employment History", content: <ShowOrganizationOnProfile orgs={employedOrganizations} targetId={targetId} allOrganizations={allOrganizations} /> },
+    { label: "Initiative / Organization", content: <ShowOrganizationOnProfile orgs={foundedOrganizations} targetId={targetId} allOrganizations={allOrganizations} allOrganizationsLoading={allOrgsLoading} /> },
+    { label: "Employment History", content: <ShowOrganizationOnProfile orgs={employedOrganizations} targetId={targetId} allOrganizations={allOrganizations} allOrganizationsLoading={allOrgsLoading} /> },
   ];
 
   const fullName = `${user?.firstName || ""} ${user?.middleName || ""} ${user?.lastName || ""}`.trim();
@@ -181,10 +181,35 @@ function ProfilePage() {
               {tabs.map((tab, index) => (
                 <button
                   key={tab.label}
+                  id={`profile-tab-${index}`}
                   type="button"
                   role="tab"
+                  tabIndex={index === activeTab ? 0 : -1}
                   aria-selected={index === activeTab}
+                  aria-controls={`profile-tabpanel-${index}`}
                   onClick={() => setActiveTab(index)}
+                  onKeyDown={(e) => {
+                    if (e.key === "ArrowRight") {
+                      e.preventDefault();
+                      const next = (index + 1) % tabs.length;
+                      setActiveTab(next);
+                      document.getElementById(`profile-tab-${next}`)?.focus();
+                    } else if (e.key === "ArrowLeft") {
+                      e.preventDefault();
+                      const prev = (index - 1 + tabs.length) % tabs.length;
+                      setActiveTab(prev);
+                      document.getElementById(`profile-tab-${prev}`)?.focus();
+                    } else if (e.key === "Home") {
+                      e.preventDefault();
+                      setActiveTab(0);
+                      document.getElementById("profile-tab-0")?.focus();
+                    } else if (e.key === "End") {
+                      e.preventDefault();
+                      const last = tabs.length - 1;
+                      setActiveTab(last);
+                      document.getElementById(`profile-tab-${last}`)?.focus();
+                    }
+                  }}
                   className={`inline-flex min-h-[44px] shrink-0 items-center whitespace-nowrap px-4 py-3 text-sm font-medium border-b-2 transition-colors cursor-pointer ${
                     index === activeTab
                       ? "text-primary border-primary font-semibold"
@@ -196,7 +221,12 @@ function ProfilePage() {
               ))}
             </div>
           </div>
-          <div className="mt-5" role="tabpanel">
+          <div
+            id={`profile-tabpanel-${activeTab}`}
+            aria-labelledby={`profile-tab-${activeTab}`}
+            className="mt-5"
+            role="tabpanel"
+          >
             {tabs[activeTab].content}
           </div>
         </div>

@@ -23,7 +23,8 @@ import CreateGroupChat from "../parts/models/CreateGroupChat";
 import Modal from "../parts/models/Modal";
 import { useCurrentUser } from "@/lib/data/use-current-user";
 import { readStoredDraft, useFormAutoSave } from "@/lib/hooks/use-form-autosave";
-import { listProfiles } from "@/lib/data/profiles";
+import { getMyProfile, listProfiles } from "@/lib/data/profiles";
+import { loadChatLastReadMap, saveChatLastRead } from "@/lib/utils/chat-read";
 import {
   inviteGroupMember,
   listConversationMessages,
@@ -68,9 +69,29 @@ export const GroupChatsPage = () => {
   const [showCreate, setShowCreate] = useState(false);
   const [pendingGroup, setPendingGroup] = useState<ConversationSummary | null>(null);
   const [showManage, setShowManage] = useState(false);
+  const [showGroupInfo, setShowGroupInfo] = useState(false);
   const [inviteSearch, setInviteSearch] = useState("");
+  const [lastReadMap, setLastReadMap] = useState<Record<string, string>>({});
+  const messagesScrollRef = useRef<HTMLDivElement>(null);
   const endRef = useRef<HTMLDivElement>(null);
   const lastMessageId = useRef<string | null>(null);
+
+  useEffect(() => {
+    const frame = requestAnimationFrame(() => {
+      setLastReadMap(loadChatLastReadMap(user?.id));
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [user?.id]);
+
+  const { data: myProfile } = useQuery({
+    queryKey: ["profile", "me-chat", user?.id],
+    enabled: Boolean(user?.id),
+    staleTime: 60_000,
+    queryFn: async () => {
+      const { data } = await getMyProfile();
+      return data;
+    },
+  });
 
   const { data: conversations = [], isLoading } = useQuery({
     queryKey: ["chat", "conversations"],
@@ -148,9 +169,9 @@ export const GroupChatsPage = () => {
         sender: user
           ? {
               id: user.id,
-              first_name: (user.user_metadata?.first_name as string) ?? null,
-              last_name: (user.user_metadata?.last_name as string) ?? null,
-              avatar_path: null,
+              first_name: myProfile?.first_name ?? (user.user_metadata?.first_name as string) ?? null,
+              last_name: myProfile?.last_name ?? (user.user_metadata?.last_name as string) ?? null,
+              avatar_path: myProfile?.avatar_path ?? null,
             }
           : null,
       };
@@ -202,6 +223,9 @@ export const GroupChatsPage = () => {
         }
         return [...list, incoming];
       });
+      if (user?.id) {
+        setLastReadMap(saveChatLastRead(user.id, activeId));
+      }
       qc.invalidateQueries({ queryKey: ["chat", "conversations"] });
     });
     return unsubscribe;
@@ -211,6 +235,9 @@ export const GroupChatsPage = () => {
     const oldest = messages[0]?.created_at;
     if (!activeId || !oldest || loadingOlder) return;
     setLoadingOlder(true);
+    const container = messagesScrollRef.current;
+    const prevHeight = container?.scrollHeight ?? 0;
+    const prevTop = container?.scrollTop ?? 0;
     try {
       const older = await listConversationMessages(activeId, { limit: CHAT_PAGE_SIZE, before: oldest });
       setHasOlderMap((prev) => ({ ...prev, [activeId]: older.length >= CHAT_PAGE_SIZE }));
@@ -220,6 +247,12 @@ export const GroupChatsPage = () => {
           const existingIds = new Set(existing.map((m) => m.id));
           const uniqueOlder = older.filter((m) => !existingIds.has(m.id));
           return [...uniqueOlder, ...existing];
+        });
+        requestAnimationFrame(() => {
+          const el = messagesScrollRef.current;
+          if (el) {
+            el.scrollTop = prevTop + (el.scrollHeight - prevHeight);
+          }
         });
       }
     } catch {
@@ -310,6 +343,8 @@ export const GroupChatsPage = () => {
   const openGroup = (group: ConversationSummary) => {
     if (group.my_status === "approved") {
       setActiveId(group.id);
+      setShowGroupInfo(false);
+      setLastReadMap(saveChatLastRead(user?.id, group.id));
       return;
     }
     setPendingGroup(group);
@@ -336,7 +371,7 @@ export const GroupChatsPage = () => {
         disabled={false}
       />
 
-      <div className="flex h-[calc(100dvh-13.5rem)] min-h-[480px] md:h-[72vh] flex-col overflow-hidden rounded-xl border border-border bg-card md:flex-row">
+      <div className="flex h-[calc(100dvh-11rem)] min-h-[440px] md:h-[72vh] flex-col overflow-hidden rounded-xl border border-border bg-card md:flex-row">
         <aside
           aria-label="Groups"
           className={`w-full shrink-0 flex-col border-b border-border md:flex md:w-80 md:border-b-0 md:border-r ${
@@ -376,6 +411,13 @@ export const GroupChatsPage = () => {
             {groups.map((group) => {
               const active = group.id === activeId;
               const status = group.my_status;
+              const lastRead = lastReadMap[group.id];
+              const isUnread =
+                !active &&
+                status === "approved" &&
+                Boolean(group.last_message) &&
+                group.last_message!.sender_id !== user?.id &&
+                (!lastRead || group.last_message!.created_at > lastRead);
               return (
                 <li key={group.id}>
                   <button
@@ -386,14 +428,23 @@ export const GroupChatsPage = () => {
                       active ? "bg-primary/10" : "hover:bg-accent"
                     }`}
                   >
-                    <span className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-lg ${active ? "bg-primary text-primary-foreground" : "bg-muted text-muted-foreground"}`}>
+                    <span className={`relative flex h-9 w-9 shrink-0 items-center justify-center rounded-lg ${active ? "bg-primary text-primary-foreground" : "bg-muted text-muted-foreground"}`}>
                       <Hash className="h-4 w-4" aria-hidden="true" />
+                      {isUnread && (
+                        <span
+                          className="absolute -right-0.5 -top-0.5 h-2.5 w-2.5 rounded-full bg-primary ring-2 ring-card"
+                          aria-label="Unread messages"
+                        />
+                      )}
                     </span>
                     <span className="min-w-0 flex-1">
-                      <span className={`block truncate text-sm font-semibold ${active ? "text-primary" : "text-foreground"}`}>
-                        {group.name}
+                      <span className="flex items-center justify-between gap-2">
+                        <span className={`truncate text-sm ${isUnread ? "font-bold text-foreground" : active ? "font-semibold text-primary" : "font-semibold text-foreground"}`}>
+                          {group.name}
+                        </span>
+                        {isUnread && <span className="h-2 w-2 shrink-0 rounded-full bg-primary" aria-hidden="true" />}
                       </span>
-                      <span className="block truncate text-xs text-muted-foreground tabular-nums">
+                      <span className={`block truncate text-xs tabular-nums ${isUnread ? "font-medium text-foreground" : "text-muted-foreground"}`}>
                         {group.member_count} members · {group.last_message?.content ?? "No messages"}
                       </span>
                       {status !== "approved" && (
@@ -444,15 +495,43 @@ export const GroupChatsPage = () => {
                       <UserPlus className="h-5 w-5" aria-hidden="true" />
                     </button>
                   )}
-                  {activeGroup.description && (
-                    <span className="hidden rounded-lg p-2 text-muted-foreground sm:inline-flex" title={activeGroup.description}>
+                  {(activeGroup.description || (activeGroup.interests?.length ?? 0) > 0) && (
+                    <button
+                      type="button"
+                      onClick={() => setShowGroupInfo((prev) => !prev)}
+                      aria-expanded={showGroupInfo}
+                      aria-label="Toggle group details"
+                      className={`inline-flex h-10 w-10 items-center justify-center rounded-lg transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring ${
+                        showGroupInfo ? "bg-primary/10 text-primary" : "text-muted-foreground hover:bg-accent hover:text-foreground"
+                      }`}
+                    >
                       <Info className="h-5 w-5" aria-hidden="true" />
-                    </span>
+                    </button>
                   )}
                 </div>
               </header>
 
-              <div className="flex-1 space-y-4 overflow-y-auto bg-muted/25 p-3.5 sm:p-5">
+              {showGroupInfo && (activeGroup.description || (activeGroup.interests?.length ?? 0) > 0) && (
+                <div className="shrink-0 border-b border-border bg-muted/40 px-4 py-3 text-xs space-y-2">
+                  {activeGroup.description && (
+                    <p className="text-foreground leading-relaxed">{activeGroup.description}</p>
+                  )}
+                  {(activeGroup.interests?.length ?? 0) > 0 && (
+                    <div className="flex flex-wrap gap-1.5">
+                      {activeGroup.interests.map((interest) => (
+                        <span
+                          key={interest}
+                          className="rounded-md border border-border bg-card px-2 py-0.5 text-[11px] font-medium text-muted-foreground"
+                        >
+                          #{interest}
+                        </span>
+                      ))}
+                    </div>
+                  )}
+                </div>
+              )}
+
+              <div ref={messagesScrollRef} className="flex-1 space-y-4 overflow-y-auto bg-muted/25 p-3.5 sm:p-5">
                 {!loadingMessages && activeId && hasOlderMap[activeId] && (
                   <div className="flex justify-center">
                     <button

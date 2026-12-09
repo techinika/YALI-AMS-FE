@@ -131,7 +131,8 @@ function formValuesFromOrg(org: any): OrgFormData {
 }
 
 function OrganizationsPage() {
-  const { user } = useCurrentUser();
+  const { user, role } = useCurrentUser();
+  const isAdmin = role === "admin";
   const queryClient = useQueryClient();
   const [formData, setFormData] = useState(initData);
   const [searchTerm, setSearchTerm] = useState("");
@@ -193,7 +194,7 @@ function OrganizationsPage() {
       return data ?? [];
     },
   });
-  const { data: allOrganizations = [] } = useQuery({
+  const { data: allOrganizations = [], isLoading: allOrgsLoading } = useQuery({
     queryKey: ["organizations"],
     queryFn: async () => {
       const { data, error } = await listOrganizations();
@@ -230,6 +231,7 @@ function OrganizationsPage() {
     () => organizations.find((o: any) => o?.id === selectedOrgId) ?? null,
     [organizations, selectedOrgId]
   );
+  const canEditOrgDetails = !editMode || isAdmin || selectedOrg?.added_by === userId;
   const draftBaseline = useMemo(
     () => (editMode && selectedOrg ? formValuesFromOrg(selectedOrg) : initData),
     [editMode, selectedOrg]
@@ -296,8 +298,12 @@ function OrganizationsPage() {
         return;
       }
       if (!selectedOrgId) throw new Error("Select an organization to edit.");
-      const { error: updError } = await updateOrganization(selectedOrgId, payload);
-      if (updError) throw updError;
+      if (canEditOrgDetails) {
+        const { error: updError } = await updateOrganization(selectedOrgId, payload);
+        if (updError) throw updError;
+        const { error: orgWsError } = await setOrganizationWorkingSectors(selectedOrgId, formData.workingSectors);
+        if (orgWsError) throw orgWsError;
+      }
       const { error: assocError } = await associateUserToOrganization({
         userId,
         organizationId: selectedOrgId,
@@ -305,8 +311,6 @@ function OrganizationsPage() {
         position: formData.position || null,
       });
       if (assocError) throw assocError;
-      const { error: orgWsError } = await setOrganizationWorkingSectors(selectedOrgId, formData.workingSectors);
-      if (orgWsError) throw orgWsError;
       const { error: linkWsError } = await setUserOrganizationWorkingSectors(userId, selectedOrgId, formData.workingSectors);
       if (linkWsError) throw linkWsError;
     },
@@ -367,6 +371,7 @@ function OrganizationsPage() {
           closeModal={() => setLinkModalOpen(false)}
           organizations={allOrganizations}
           userId={userId}
+          isLoading={allOrgsLoading}
         />
       )}
 
@@ -426,17 +431,24 @@ function OrganizationsPage() {
                   setFormData(draftBaseline);
                 }}
               />
+              {editMode && !canEditOrgDetails && (
+                <div className="rounded-lg border border-amber-200 bg-amber-50 px-3.5 py-2.5 text-xs text-amber-900">
+                  You linked this organization. You can update your working sectors, position, and relationship below; shared organization details can only be edited by its creator or an administrator.
+                </div>
+              )}
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                 <TailwindInput
                   label="Name"
                   value={formData.name}
                   onChange={(e) => setFormData({ ...formData, name: e.target.value })}
+                  disabled={!canEditOrgDetails}
                   required
                 />
                 <TailwindInput
                   label="Website"
                   value={formData.website}
                   onChange={(e) => setFormData({ ...formData, website: e.target.value })}
+                  disabled={!canEditOrgDetails}
                 />
               </div>
 
@@ -447,7 +459,7 @@ function OrganizationsPage() {
                 onChange={(vals) => setFormData({ ...formData, workingSectors: vals })}
               />
 
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+              <div className={`grid grid-cols-1 sm:grid-cols-2 gap-4 ${!canEditOrgDetails ? "pointer-events-none opacity-60" : ""}`} aria-disabled={!canEditOrgDetails}>
                 <Combobox
                   label="Country"
                   options={countries}
