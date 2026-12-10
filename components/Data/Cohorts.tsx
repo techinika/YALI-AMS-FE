@@ -3,7 +3,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import dayjs from "dayjs";
-import { Check, Edit2, Trash2, X } from "lucide-react";
+import { Check, Edit2, RefreshCw, Search, Trash2, X } from "lucide-react";
 import { AutoSaveStatus } from "../parts/AutoSaveStatus";
 import ConfirmModal from "../parts/models/confirmModal";
 import { CustomInputError } from "../ui/input-error";
@@ -30,6 +30,7 @@ export default function Cohorts() {
   const [editName, setEditName] = useState("");
   const [editDescription, setEditDescription] = useState("");
   const [deleteTarget, setDeleteTarget] = useState<{ id: number; name: string } | null>(null);
+  const [search, setSearch] = useState("");
 
   const draftValues = useMemo(() => ({ name, description }), [name, description]);
   const { lastSavedAt, hasDraft, restoredFromDraft, markRestored, clearDraft } = useFormAutoSave({
@@ -50,7 +51,7 @@ export default function Cohorts() {
     setHydrated(true);
   }, [markRestored]);
 
-  const { data: cohorts = [], isLoading, isError } = useQuery({
+  const { data: cohorts = [], isLoading, isError, refetch } = useQuery({
     queryKey: ["admin", "cohorts"],
     queryFn: async () => {
       const { data, error } = await listCohortsAdmin();
@@ -58,6 +59,16 @@ export default function Cohorts() {
       return data ?? [];
     },
   });
+
+  const filteredCohorts = useMemo(() => {
+    const q = search.trim().toLowerCase();
+    if (!q) return cohorts;
+    return cohorts.filter(
+      (c) =>
+        (c.name ?? "").toLowerCase().includes(q) ||
+        (c.description ?? "").toLowerCase().includes(q)
+    );
+  }, [cohorts, search]);
 
   const create = useMutation({
     mutationFn: createCohort,
@@ -182,20 +193,51 @@ export default function Cohorts() {
         </section>
 
         <section aria-labelledby="cohort-list" className="rounded-xl border border-border bg-background p-4 sm:p-5 lg:w-2/3">
-          <h2 id="cohort-list" className="mb-4 border-b border-border pb-2 text-base font-semibold text-foreground">
-            Cohorts
-          </h2>
+          <div className="mb-4 flex flex-col gap-3 border-b border-border pb-3 sm:flex-row sm:items-center sm:justify-between">
+            <div className="flex items-baseline gap-2">
+              <h2 id="cohort-list" className="text-base font-semibold text-foreground">
+                Cohorts
+              </h2>
+              <span className="text-xs text-muted-foreground tabular-nums">
+                {filteredCohorts.length} of {cohorts.length}
+              </span>
+            </div>
+            <div className="relative w-full sm:w-64">
+              <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" aria-hidden="true" />
+              <input
+                type="search"
+                value={search}
+                onChange={(e) => setSearch(e.target.value)}
+                placeholder="Filter cohorts..."
+                aria-label="Filter cohorts"
+                className="w-full min-h-[38px] rounded-lg border border-input bg-card pl-9 pr-3 py-1.5 text-sm text-foreground focus:border-primary focus:outline-none focus:ring-2 focus:ring-ring/30"
+              />
+            </div>
+          </div>
 
           {isLoading && <p className="py-6 text-center text-sm text-muted-foreground">Loading cohorts...</p>}
-          {isError && <p className="py-6 text-center text-sm text-red-600">Failed to load cohorts.</p>}
-          {!isLoading && !isError && cohorts.length === 0 && (
-            <p className="py-6 text-center text-sm text-muted-foreground">No cohorts found.</p>
+          {isError && (
+            <div className="py-6 text-center space-y-2">
+              <p className="text-sm text-red-600">Failed to load cohorts.</p>
+              <button
+                type="button"
+                onClick={() => refetch()}
+                className="inline-flex min-h-[38px] items-center gap-1.5 rounded-lg border border-border bg-card px-3 text-xs font-semibold text-foreground hover:bg-accent"
+              >
+                <RefreshCw className="h-3.5 w-3.5" aria-hidden="true" /> Retry
+              </button>
+            </div>
+          )}
+          {!isLoading && !isError && filteredCohorts.length === 0 && (
+            <p className="py-6 text-center text-sm text-muted-foreground">
+              {search.trim() ? "No cohorts match your filter." : "No cohorts found."}
+            </p>
           )}
 
-          {!isLoading && !isError && cohorts.length > 0 && (
+          {!isLoading && !isError && filteredCohorts.length > 0 && (
             <>
               <div className="space-y-2.5 md:hidden">
-                {cohorts.map((cohort) => {
+                {filteredCohorts.map((cohort) => {
                   const isDefault = isDefaultReference(cohort.name);
                   const isEditing = editingId === cohort.id;
                   return (
@@ -285,7 +327,7 @@ export default function Cohorts() {
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-border">
-                    {cohorts.map((cohort) => {
+                    {filteredCohorts.map((cohort) => {
                       const isDefault = isDefaultReference(cohort.name);
                       const isEditing = editingId === cohort.id;
                       return (
@@ -297,6 +339,13 @@ export default function Cohorts() {
                                 aria-label="Cohort name"
                                 value={editName}
                                 onChange={(e) => setEditName(e.target.value)}
+                                onKeyDown={(e) => {
+                                  if (e.key === "Enter" && editName.trim()) {
+                                    update.mutate({ id: cohort.id, name: editName, description: editDescription });
+                                  } else if (e.key === "Escape") {
+                                    setEditingId(null);
+                                  }
+                                }}
                                 className="w-full min-w-[140px] rounded-md border border-input bg-background px-2.5 py-1.5 text-sm"
                               />
                             ) : (

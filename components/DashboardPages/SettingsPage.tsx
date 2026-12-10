@@ -1,7 +1,7 @@
 "use client";
 
 import React, { useEffect, useRef, useState } from "react";
-import { Lock, Download, Trash2, ShieldCheck, KeyRound, LogOut, Mail } from "lucide-react";
+import { Lock, Download, Trash2, ShieldCheck, KeyRound, LogOut, Mail, RefreshCw } from "lucide-react";
 import { TailwindInput } from "../ui/TailInput";
 import { PageHeader } from "../parts/PageHeader";
 import { Button } from "../ui/Button";
@@ -11,11 +11,16 @@ import { useCurrentUser } from "@/lib/data/use-current-user";
 import { PROFILE_LIST_SELECT } from "@/lib/data/profiles";
 import { listUserOrganizations } from "@/lib/data/organizations";
 import { listProfileActivity } from "@/lib/data/activity";
+import {
+  getMyEmailPreferences,
+  updateMyEmailPreferences,
+  type EmailPreferences,
+} from "@/lib/data/campaigns-health";
 import { useModalAccessibility } from "@/lib/hooks/use-modal-a11y";
 import { toastSuccess, toastError } from "@/lib/toast";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useQueryClient } from "@tanstack/react-query";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 
 const AccountSecurity = () => {
   const { user, role } = useCurrentUser();
@@ -364,8 +369,133 @@ const PasswordTab = () => (
   </div>
 );
 
+const EmailPreferencesTab = () => {
+  const qc = useQueryClient();
+  const {
+    data: prefs,
+    isLoading,
+    isError,
+    refetch,
+  } = useQuery({
+    queryKey: ["settings", "email-preferences"],
+    queryFn: getMyEmailPreferences,
+  });
+
+  const updatePref = useMutation({
+    mutationFn: (patch: Partial<EmailPreferences>) => updateMyEmailPreferences(patch),
+    onSuccess: (next) => {
+      qc.setQueryData(["settings", "email-preferences"], next);
+      toastSuccess("Email preferences saved.");
+    },
+    onError: (err: Error) => {
+      toastError(err.message || "Could not update email preferences.");
+    },
+  });
+
+  const renderToggle = ({
+    id,
+    title,
+    description,
+    checked,
+    onToggle,
+  }: {
+    id: string;
+    title: string;
+    description: string;
+    checked: boolean;
+    onToggle: () => void;
+  }) => (
+    <div className="flex items-start justify-between gap-4 rounded-xl border border-border bg-card p-4">
+      <div className="space-y-1">
+        <label htmlFor={id} className="block text-sm font-semibold text-foreground cursor-pointer">
+          {title}
+        </label>
+        <p className="text-xs text-muted-foreground leading-relaxed">{description}</p>
+      </div>
+      <button
+        id={id}
+        type="button"
+        role="switch"
+        aria-checked={checked}
+        disabled={updatePref.isPending}
+        onClick={onToggle}
+        className={`relative inline-flex h-7 w-12 shrink-0 cursor-pointer items-center rounded-full border transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 disabled:opacity-60 ${
+          checked ? "border-primary bg-primary" : "border-border bg-muted"
+        }`}
+      >
+        <span className="sr-only">{title}</span>
+        <span
+          aria-hidden="true"
+          className={`inline-block h-5 w-5 transform rounded-full bg-white shadow-sm transition-transform ${
+            checked ? "translate-x-6" : "translate-x-1"
+          }`}
+        />
+      </button>
+    </div>
+  );
+
+  return (
+    <div className="space-y-5">
+      <div>
+        <h2 className="text-lg sm:text-xl font-semibold text-foreground flex items-center gap-2">
+          <Mail className="w-5 h-5 text-primary" aria-hidden="true" />
+          Email Notifications
+        </h2>
+        <p className="mt-1 text-sm text-muted-foreground">
+          Choose which automated emails you want to receive. In-app notifications in your AMS inbox remain available at all times.
+        </p>
+      </div>
+
+      {isLoading ? (
+        <div className="space-y-3" aria-busy="true">
+          <div className="h-20 animate-pulse rounded-xl bg-muted" />
+          <div className="h-20 animate-pulse rounded-xl bg-muted" />
+        </div>
+      ) : isError || !prefs ? (
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 rounded-xl border border-red-200 bg-red-50 p-4">
+          <p className="text-sm text-red-700">Could not load your email notification preferences.</p>
+          <button
+            type="button"
+            onClick={() => refetch()}
+            className="inline-flex min-h-[38px] items-center gap-1.5 rounded-lg border border-red-200 bg-white px-3 text-xs font-semibold text-red-700 hover:bg-red-100"
+          >
+            <RefreshCw className="h-3.5 w-3.5" aria-hidden="true" />
+            Retry
+          </button>
+        </div>
+      ) : (
+        <div className="space-y-3">
+          {renderToggle({
+            id: "pref-email-reminders",
+            title: "Profile & account reminders",
+            description:
+              "Receive scheduled 6-month profile update reminders, profile-change confirmations, onboarding welcome notes, and profile completeness nudges.",
+            checked: prefs.email_reminders_enabled,
+            onToggle: () =>
+              updatePref.mutate({ email_reminders_enabled: !prefs.email_reminders_enabled }),
+          })}
+          {renderToggle({
+            id: "pref-email-announcements",
+            title: "Chapter announcements & campaigns",
+            description:
+              "Receive chapter-wide broadcast announcements, event invitations, and community dispatches from YALI Rwanda administrators.",
+            checked: prefs.email_announcements_enabled,
+            onToggle: () =>
+              updatePref.mutate({ email_announcements_enabled: !prefs.email_announcements_enabled }),
+          })}
+        </div>
+      )}
+
+      <p className="text-xs text-muted-foreground border-t border-border pt-3">
+        Security-critical messages such as password setup invitations and password resets are always delivered regardless of these preferences.
+      </p>
+    </div>
+  );
+};
+
 const settingsTabs = [
   { id: "account", name: "Account & Security", icon: Lock, component: AccountSecurity },
+  { id: "notifications", name: "Email Preferences", icon: Mail, component: EmailPreferencesTab },
   { id: "data", name: "Data & Privacy", icon: ShieldCheck, component: DataPrivacy },
   { id: "password", name: "Password", icon: KeyRound, component: PasswordTab },
 ];

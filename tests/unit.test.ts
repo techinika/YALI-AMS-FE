@@ -1,7 +1,10 @@
 import { afterEach, beforeEach, describe, it } from "node:test";
 import assert from "node:assert/strict";
 import {
+  getSuggestedActionsForTemplate,
+  NOTIFICATION_ACTION_OPTIONS,
   parseNotificationActions,
+  resolveNotificationEmailActions,
   sanitizeNotificationHtml,
   stripHtmlToText,
 } from "../lib/notifications/format.ts";
@@ -38,6 +41,19 @@ import {
 } from "../lib/utils/navigation.ts";
 import { formatDisplayUrl, normalizeExternalHref } from "../lib/utils/url.ts";
 import { buildProfileCvData, buildProfileCvFilename } from "../lib/utils/profile-cv.ts";
+import {
+  buildImportTemplateCsv,
+  buildMembersCsv,
+  mapImportRow,
+  MEMBER_EXPORT_HEADERS,
+  MEMBER_IMPORT_TEMPLATE_HEADERS,
+  parseCSV,
+} from "../lib/utils/member-csv.ts";
+import {
+  buildProfileNudgeText,
+  evaluateMemberCompleteness,
+  formatMissingFieldLabels,
+} from "../lib/utils/data-health.ts";
 
 function installMockWindowStorage() {
   const store = new Map<string, string>();
@@ -443,5 +459,197 @@ describe("URL safety and profile CV builder", () => {
       buildProfileCvFilename("Alice Mukamana!", new Date("2026-12-10T08:00:00.000Z")),
       "alice-mukamana-cv-2026-12-10.pdf"
     );
+  });
+});
+
+describe("Uniform member CSV export & round-trip import", () => {
+  it("exports all member fields and re-imports exported CSV cleanly without data loss", () => {
+    const csv = buildMembersCsv([
+      {
+        id: "user-1",
+        first_name: "Alice",
+        middle_name: "---",
+        last_name: "Mukamana",
+        email: "alice@example.org",
+        phone: "+250788000001",
+        whatsapp: "+250788000002",
+        bio: "Climate entrepreneur leading clean energy projects.",
+        linkedin: "https://linkedin.com/in/alice",
+        instagram: "https://instagram.com/alice",
+        facebook: "https://facebook.com/alice",
+        twitter: "https://x.com/alice",
+        avatar_path: "https://cdn.example.org/alice.png",
+        gender_name: "Female",
+        country_name: "Rwanda",
+        state_name: null,
+        district_name: "Gasabo",
+        sector_name: "Kimironko",
+        cohort_name: "Cohort 12",
+        track_name: "Business & Entrepreneurship",
+        nearest_landmark: "Kimironko Market",
+        organization_names: "Green Sparks; Kigali Tech",
+        organization_relations: "founded; employed",
+        organization_positions: "Founder; Advisor",
+        role: "admin",
+        status: "active",
+        created_at: "2026-01-10T10:00:00.000Z",
+        updated_at: "2026-12-09T10:00:00.000Z",
+      },
+    ]);
+
+    const parsed = parseCSV(csv);
+    assert.deepEqual(parsed[0], Array.from(MEMBER_EXPORT_HEADERS));
+    assert.equal(parsed.length, 2);
+
+    const record: Record<string, string> = {};
+    parsed[0].forEach((header, idx) => {
+      record[header] = parsed[1][idx] ?? "";
+    });
+
+    const mapped = mapImportRow(record);
+    assert.equal(mapped.firstName, "Alice");
+    assert.equal(mapped.middleName, undefined);
+    assert.equal(mapped.lastName, "Mukamana");
+    assert.equal(mapped.email, "alice@example.org");
+    assert.equal(mapped.phoneNumber, "+250788000001");
+    assert.equal(mapped.whatsAppNumber, "+250788000002");
+    assert.equal(mapped.bio, "Climate entrepreneur leading clean energy projects.");
+    assert.equal(mapped.linkedin, "https://linkedin.com/in/alice");
+    assert.equal(mapped.instagram, "https://instagram.com/alice");
+    assert.equal(mapped.facebook, "https://facebook.com/alice");
+    assert.equal(mapped.twitter, "https://x.com/alice");
+    assert.equal(mapped.avatarUrl, "https://cdn.example.org/alice.png");
+    assert.equal(mapped.genderName, "Female");
+    assert.equal(mapped.countryName, "Rwanda");
+    assert.equal(mapped.districtName, "Gasabo");
+    assert.equal(mapped.sectorName, "Kimironko");
+    assert.equal(mapped.cohortName, "Cohort 12");
+    assert.equal(mapped.trackName, "Business & Entrepreneurship");
+    assert.equal(mapped.nearestLandmark, "Kimironko Market");
+    assert.equal(mapped.role, "admin");
+    assert.deepEqual(mapped.organizations, [
+      { name: "Green Sparks", relation: "founded", position: "Founder" },
+      { name: "Kigali Tech", relation: "employed", position: "Advisor" },
+    ]);
+
+    const templateRows = parseCSV(buildImportTemplateCsv());
+    assert.deepEqual(templateRows[0], Array.from(MEMBER_IMPORT_TEMPLATE_HEADERS));
+  });
+});
+
+describe("Expanded notification actions, suggestions, and email CTAs", () => {
+  it("parses all registered action IDs and resolves absolute URLs for email delivery", () => {
+    const allIds = NOTIFICATION_ACTION_OPTIONS.map((o) => o.id);
+    const parsed = parseNotificationActions(allIds.join("+"));
+    assert.equal(parsed.length, allIds.length);
+
+    const emailActions = resolveNotificationEmailActions(
+      "confirm+organizations+members+decline",
+      "https://ams.yalirwandachapter.org/"
+    );
+    assert.deepEqual(emailActions, [
+      {
+        id: "confirm",
+        label: "Review & Update Profile",
+        url: "https://ams.yalirwandachapter.org/dashboard/profile/update",
+        kind: "link",
+      },
+      {
+        id: "organizations",
+        label: "Manage Organizations",
+        url: "https://ams.yalirwandachapter.org/dashboard/organizations",
+        kind: "link",
+      },
+      {
+        id: "members",
+        label: "Explore Member Directory",
+        url: "https://ams.yalirwandachapter.org/dashboard/members",
+        kind: "link",
+      },
+      {
+        id: "decline",
+        label: "Acknowledge in Inbox",
+        url: "https://ams.yalirwandachapter.org/dashboard/notifications",
+        kind: "dismiss",
+      },
+    ]);
+
+    assert.deepEqual(resolveNotificationEmailActions("confirm", "javascript:alert(1)"), []);
+  });
+
+  it("provides tailored suggested actions per template usage", () => {
+    const signup = getSuggestedActionsForTemplate("signup");
+    assert.deepEqual(signup.actionIds, ["confirm", "organizations", "members"]);
+
+    const update = getSuggestedActionsForTemplate("update");
+    assert.deepEqual(update.actionIds, ["confirm", "organizations", "decline"]);
+
+    const updated = getSuggestedActionsForTemplate("updated");
+    assert.deepEqual(updated.actionIds, ["login", "members", "groups"]);
+  });
+});
+
+describe("Profile completeness evaluation & targeted nudges", () => {
+  it("evaluates Rwanda and diaspora locations, tracks, organizations, and bios accurately", () => {
+    const empty = evaluateMemberCompleteness({
+      bio: "   ",
+      hasOrganization: false,
+      countryId: "RW",
+      districtId: "Kigali-1",
+      sectorId: null,
+      trackId: "unspecified",
+      trackName: "Not Specified",
+    });
+    assert.equal(empty.completenessPct, 0);
+    assert.equal(empty.isComplete, false);
+    assert.deepEqual(empty.missingFields, ["bio", "organization", "location", "track"]);
+    assert.deepEqual(empty.missingLabels, [
+      "Biography",
+      "Linked organization",
+      "Location details",
+      "Leadership track",
+    ]);
+
+    const rwandaComplete = evaluateMemberCompleteness({
+      bio: "Community leader focused on clean water.",
+      hasOrganization: true,
+      countryId: "RW",
+      districtId: "Kigali-1",
+      sectorId: "Kigali-1-10",
+      trackId: "cl",
+      trackName: "Community Leadership",
+    });
+    assert.equal(rwandaComplete.completenessPct, 100);
+    assert.equal(rwandaComplete.isComplete, true);
+    assert.deepEqual(rwandaComplete.missingFields, []);
+
+    const diasporaPartial = evaluateMemberCompleteness({
+      bio: "Entrepreneur",
+      hasOrganization: false,
+      countryId: "KE",
+      stateId: "KE-nairobi",
+      trackId: "be",
+      trackName: "Business & Entrepreneurship",
+    });
+    assert.equal(diasporaPartial.hasLocation, true);
+    assert.equal(diasporaPartial.completenessPct, 75);
+    assert.deepEqual(diasporaPartial.missingFields, ["organization"]);
+  });
+
+  it("formats missing field labels and personalizes profile nudge text", () => {
+    const labels = formatMissingFieldLabels({
+      has_bio: false,
+      has_organization: true,
+      has_location: false,
+      has_track: true,
+    });
+    assert.deepEqual(labels, ["Biography", "Location details"]);
+    const msg = buildProfileNudgeText("  Aline ", labels);
+    assert.ok(msg.startsWith("Hi Aline, please complete your YALI AMS profile"));
+    assert.ok(msg.includes("Biography, Location details"));
+
+    const fallbackMsg = buildProfileNudgeText(null, []);
+    assert.ok(fallbackMsg.startsWith("Hi there,"));
+    assert.ok(fallbackMsg.includes("profile details"));
   });
 });

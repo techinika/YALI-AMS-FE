@@ -158,10 +158,19 @@ await check(
   "admin only",
 );
 
-await check("admin_export_members returns contacts for admins", async () => {
+await check("admin_export_members returns contacts and full profile columns for admins", async () => {
+  await db.query(
+    "update public.profiles set linkedin = 'https://linkedin.com/in/alice', twitter = 'https://x.com/alice', avatar_path = 'https://example.com/alice.png' where id = $1",
+    [alice]
+  );
   const { rows } = await asUser(alice, (tx) => tx.query("select * from public.admin_export_members()"));
   if (rows.length !== 3) throw new Error(`expected 3 rows, got ${rows.length}`);
-  if (rows.find((row) => row.id === alice)?.phone !== "123456789") throw new Error("admin export lost contact");
+  const aliceRow = rows.find((row) => row.id === alice);
+  if (aliceRow?.phone !== "123456789") throw new Error("admin export lost contact");
+  if (aliceRow?.linkedin !== "https://linkedin.com/in/alice") throw new Error("admin export lost linkedin");
+  if (aliceRow?.twitter !== "https://x.com/alice") throw new Error("admin export lost twitter");
+  if (aliceRow?.avatar_path !== "https://example.com/alice.png") throw new Error("admin export lost avatar_path");
+  if (aliceRow?.role !== "admin") throw new Error("admin export lost role");
 });
 
 await check("dashboard_stats counts globally", async () => {
@@ -343,6 +352,150 @@ await check("direct conversation overview resolves the peer profile name for bot
   if (rows.length !== 1 || rows[0].peer?.id !== alice || rows[0].peer?.first_name !== "Alice") {
     throw new Error(`expected Alice as direct conversation peer, got: ${JSON.stringify(rows)}`);
   }
+});
+
+await check(
+  "non-admins are rejected from data-health, distribution, and queue summary RPCs",
+  async () => {
+    for (const fn of [
+      "select * from public.admin_profile_data_health()",
+      "select * from public.admin_cohort_distribution()",
+      "select * from public.admin_track_distribution()",
+      "select * from public.admin_sector_distribution()",
+      "select * from public.admin_incomplete_members(null, null, null, 20)",
+      "select * from public.admin_email_queue_summary()",
+    ]) {
+      let rejected = false;
+      try {
+        await asUser(bob, (tx) => tx.query(fn));
+      } catch (err) {
+        if (String(err.message ?? err).toLowerCase().includes("admin only")) rejected = true;
+      }
+      if (!rejected) throw new Error(`expected admin only rejection for ${fn}`);
+    }
+  },
+);
+
+await check("non-admins cannot read email_queue or broadcast_campaigns directly", async () => {
+  await db.query(
+    `insert into public.broadcast_campaigns (title, message, recipient_count, queued_email_count, created_by)
+     values ('Smoke Campaign', 'Hello members', 1, 1, $1)`,
+    [alice],
+  );
+  await db.query(
+    `insert into public.email_queue (recipient_id, recipient_email, recipient_name, category, subject, body, status)
+     values ($1, 'bob@example.com', 'Bob', 'announcement', 'Subj', 'Body', 'pending')`,
+    [bob],
+  );
+  const qRows = await asUser(bob, (tx) => tx.query("select count(*)::int as n from public.email_queue"));
+  const cRows = await asUser(bob, (tx) => tx.query("select count(*)::int as n from public.broadcast_campaigns"));
+  if (qRows.rows[0].n !== 0 || cRows.rows[0].n !== 0) {
+    throw new Error(`non-admin read queue/campaigns: ${qRows.rows[0].n}/${cRows.rows[0].n}`);
+  }
+});
+
+await check("admin data-health and distribution RPCs compute completeness accurately", async () => {
+  // Make Alice 100% complete (already has bio and org link needed? let's set location, track, cohort, org + sector)
+  await db.query(
+    `update public.profiles
+     set bio = 'Experienced civic leader',
+         country_id = 'RW',
+         district_id = 'Kigali-1',
+         sector_id = 'Kigali-1-10',
+         cohort_id = 12,
+         track_id = 'be'
+     where id = $1`,
+    [alice],
+  );
+  const orgRes = await db.query(
+    `insert into public.organizations (name, added_by) values ('Alice Civic Lab', $1) returning id`,
+    [alice],
+  );
+  await db.query(
+    `insert into public.user_organizations (user_id, organization_id, relation, position) values ($1, $2, 'founded', 'Founder')`,
+    [alice, orgRes.rows[0].id],
+  );
+  await db.query(
+    `insert into public.user_organization_working_sectors (user_id, organization_id, working_sector_id) values ($1, $2, 'climate')`,
+    [alice, orgRes.rows[0].id],
+  );
+
+  const health = await asUser(alice, (tx) => tx.query("select * from public.admin_profile_data_health()"));
+  const row = health.rows[0];
+  if (Number(row?.total_members) !== 3 || Number(row?.fully_complete_count) !== 1) {
+    throw new Error(`unexpected health metrics: ${JSON.stringify(row)}`);
+  }
+
+  const cohorts = await asUser(alice, (tx) => tx.query("select * from public.admin_cohort_distribution()"));
+  const c12 = cohorts.rows.find((r) => Number(r.cohort_id) === 12);
+  if (!c12 || Number(c12.complete_count) !== 1) {
+    throw new Error(`unexpected cohort distribution: ${JSON.stringify(cohorts.rows)}`);
+  }
+
+  const sectors = await asUser(alice, (tx) => tx.query("select * from public.admin_sector_distribution()"));
+  const climate = sectors.rows.find((r) => r.sector_id === "climate");
+  if (!climate || Number(climate.member_count) !== 1) {
+    throw new Error(`unexpected sector distribution: ${JSON.stringify(sectors.rows)}`);
+  }
+
+  const incomplete = await asUser(alice, (tx) =>
+    tx.query("select id, completeness_pct from public.admin_incomplete_members('track', null, null, 20)"),
+  );
+  if (!incomplete.rows.some((r) => r.id === carol)) {
+    throw new Error(`expected carol in incomplete members missing track: ${JSON.stringify(incomplete.rows)}`);
+  }
+});
+
+await check("members can update email opt-ins and reminder cron respects preferences + batch claim", async () => {
+  await asUser(carol, (tx) =>
+    tx.query(
+      "update public.profiles set email_reminders_enabled = false, email_announcements_enabled = false where id = $1",
+      [carol],
+    ),
+  );
+  // Make bob and carol stale (> 6 months) and active
+  await db.exec("alter table public.profiles disable trigger set_updated_at_profiles;");
+  await db.query(
+    "update public.profiles set updated_at = now() - interval '7 months', status = 'active' where id in ($1, $2)",
+    [bob, carol],
+  );
+  await db.exec("alter table public.profiles enable trigger set_updated_at_profiles;");
+
+  // Add a future scheduled email to verify claim_email_queue_batch skips future items
+  await db.query(
+    `insert into public.email_queue (recipient_id, recipient_email, recipient_name, category, subject, body, status, scheduled_for)
+     values ($1, 'alice@example.com', 'Alice', 'announcement', 'Future', 'Later', 'pending', now() + interval '2 days')`,
+    [alice],
+  );
+
+  let queuedCount = 0;
+  await db.transaction(async (tx) => {
+    await tx.exec("set local role service_role");
+    const res = await tx.query("select public.generate_profile_update_notifications() as cnt");
+    queuedCount = Number(res.rows[0]?.cnt ?? 0);
+  });
+  if (queuedCount < 2) {
+    throw new Error(`expected at least 2 reminder notifications queued, got ${queuedCount}`);
+  }
+
+  const { rows: qAll } = await db.query(
+    "select recipient_id, status from public.email_queue where category = 'profile_reminder'",
+  );
+  const bobQ = qAll.find((r) => r.recipient_id === bob);
+  const carolQ = qAll.find((r) => r.recipient_id === carol);
+  if (bobQ?.status !== "pending") throw new Error(`expected bob reminder email pending, got ${bobQ?.status}`);
+  if (carolQ?.status !== "skipped") throw new Error(`expected carol opted-out email skipped, got ${carolQ?.status}`);
+
+  await db.transaction(async (tx) => {
+    await tx.exec("set local role service_role");
+    const claimed = await tx.query("select * from public.claim_email_queue_batch(50)");
+    if (claimed.rows.some((r) => r.subject === "Future")) {
+      throw new Error("claim_email_queue_batch claimed a future-scheduled item");
+    }
+    if (!claimed.rows.some((r) => r.recipient_id === bob && r.category === "profile_reminder")) {
+      throw new Error("claim_email_queue_batch did not claim bob's due reminder");
+    }
+  });
 });
 
 console.log(`\n${passed} checks passed, ${failures} failure(s)`);

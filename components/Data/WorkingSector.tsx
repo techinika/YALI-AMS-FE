@@ -3,7 +3,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import dayjs from "dayjs";
-import { Check, Edit2, Trash2, X } from "lucide-react";
+import { Check, Edit2, RefreshCw, Search, Trash2, X } from "lucide-react";
 import { AutoSaveStatus } from "../parts/AutoSaveStatus";
 import ConfirmModal from "../parts/models/confirmModal";
 import { CustomInputError } from "../ui/input-error";
@@ -28,6 +28,7 @@ export default function WorkingSector() {
   const [editingId, setEditingId] = useState<string | null>(null);
   const [editName, setEditName] = useState("");
   const [deleteTarget, setDeleteTarget] = useState<{ id: string; name: string } | null>(null);
+  const [search, setSearch] = useState("");
 
   const draftValues = useMemo(() => ({ name }), [name]);
   const { lastSavedAt, hasDraft, restoredFromDraft, markRestored, clearDraft } = useFormAutoSave({
@@ -47,7 +48,7 @@ export default function WorkingSector() {
     setHydrated(true);
   }, [markRestored]);
 
-  const { data: sectors = [], isLoading, isError } = useQuery({
+  const { data: sectors = [], isLoading, isError, refetch } = useQuery({
     queryKey: ["admin", "working_sectors"],
     queryFn: async () => {
       const { data, error: err } = await listWorkingSectorsAdmin();
@@ -55,6 +56,12 @@ export default function WorkingSector() {
       return data ?? [];
     },
   });
+
+  const filteredSectors = useMemo(() => {
+    const q = search.trim().toLowerCase();
+    if (!q) return sectors;
+    return sectors.filter((s) => s.name.toLowerCase().includes(q));
+  }, [sectors, search]);
 
   const create = useMutation({
     mutationFn: createWorkingSector,
@@ -161,20 +168,51 @@ export default function WorkingSector() {
         </section>
 
         <section aria-labelledby="working-sector-list" className="rounded-xl border border-border bg-background p-4 sm:p-5 lg:w-2/3">
-          <h2 id="working-sector-list" className="mb-4 border-b border-border pb-2 text-base font-semibold text-foreground">
-            Working sectors
-          </h2>
+          <div className="mb-4 flex flex-col gap-3 border-b border-border pb-3 sm:flex-row sm:items-center sm:justify-between">
+            <div className="flex items-baseline gap-2">
+              <h2 id="working-sector-list" className="text-base font-semibold text-foreground">
+                Working sectors
+              </h2>
+              <span className="text-xs text-muted-foreground tabular-nums">
+                {filteredSectors.length} of {sectors.length}
+              </span>
+            </div>
+            <div className="relative w-full sm:w-64">
+              <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" aria-hidden="true" />
+              <input
+                type="search"
+                value={search}
+                onChange={(e) => setSearch(e.target.value)}
+                placeholder="Filter working sectors..."
+                aria-label="Filter working sectors"
+                className="w-full min-h-[38px] rounded-lg border border-input bg-card pl-9 pr-3 py-1.5 text-sm text-foreground focus:border-primary focus:outline-none focus:ring-2 focus:ring-ring/30"
+              />
+            </div>
+          </div>
 
           {isLoading && <p className="py-6 text-center text-sm text-muted-foreground">Loading working sectors...</p>}
-          {isError && <p className="py-6 text-center text-sm text-red-600">Failed to load working sectors.</p>}
-          {!isLoading && !isError && sectors.length === 0 && (
-            <p className="py-6 text-center text-sm text-muted-foreground">No working sectors found.</p>
+          {isError && (
+            <div className="py-6 text-center space-y-2">
+              <p className="text-sm text-red-600">Failed to load working sectors.</p>
+              <button
+                type="button"
+                onClick={() => refetch()}
+                className="inline-flex min-h-[38px] items-center gap-1.5 rounded-lg border border-border bg-card px-3 text-xs font-semibold text-foreground hover:bg-accent"
+              >
+                <RefreshCw className="h-3.5 w-3.5" aria-hidden="true" /> Retry
+              </button>
+            </div>
+          )}
+          {!isLoading && !isError && filteredSectors.length === 0 && (
+            <p className="py-6 text-center text-sm text-muted-foreground">
+              {search.trim() ? "No working sectors match your filter." : "No working sectors found."}
+            </p>
           )}
 
-          {!isLoading && !isError && sectors.length > 0 && (
+          {!isLoading && !isError && filteredSectors.length > 0 && (
             <>
               <div className="space-y-2.5 md:hidden">
-                {sectors.map((sector) => {
+                {filteredSectors.map((sector) => {
                   const isDefault = isDefaultReference(sector.name);
                   const isEditing = editingId === sector.id;
                   return (
@@ -254,7 +292,7 @@ export default function WorkingSector() {
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-border">
-                    {sectors.map((sector) => {
+                    {filteredSectors.map((sector) => {
                       const isDefault = isDefaultReference(sector.name);
                       const isEditing = editingId === sector.id;
                       return (
@@ -266,6 +304,13 @@ export default function WorkingSector() {
                                 aria-label="Working sector name"
                                 value={editName}
                                 onChange={(e) => setEditName(e.target.value)}
+                                onKeyDown={(e) => {
+                                  if (e.key === "Enter" && editName.trim()) {
+                                    update.mutate({ id: sector.id, name: editName });
+                                  } else if (e.key === "Escape") {
+                                    setEditingId(null);
+                                  }
+                                }}
                                 className="w-full min-w-[160px] rounded-md border border-input bg-background px-2.5 py-1.5 text-sm"
                               />
                             ) : (

@@ -159,3 +159,150 @@ export function testEmail() {
     text: `This is a test email from the ${APP_NAME} Edge Function. If you received it, Resend is configured correctly. Sent at ${sentAt}.`,
   };
 }
+
+const EMAIL_ACTION_DESTINATIONS: Record<string, { label: string; path: string; primary?: boolean }> = {
+  confirm: { label: "Review & Update Profile", path: "/dashboard/profile/update", primary: true },
+  login: { label: "View My Profile", path: "/dashboard/profile", primary: true },
+  organizations: { label: "Manage Organizations", path: "/dashboard/organizations" },
+  members: { label: "Explore Member Directory", path: "/dashboard/members" },
+  chat: { label: "Open Direct Messages", path: "/dashboard/chat" },
+  groups: { label: "Browse Group Chats", path: "/dashboard/chat/groups" },
+  dashboard: { label: "Open Dashboard", path: "/dashboard", primary: true },
+  settings: { label: "Privacy & Email Settings", path: "/dashboard/settings" },
+  change_password: { label: "Update Password", path: "/dashboard/change-password" },
+  notifications: { label: "View Notification Inbox", path: "/dashboard/notifications" },
+  decline: { label: "Acknowledge in Inbox", path: "/dashboard/notifications" },
+  signup: { label: "Review & Update Profile", path: "/dashboard/profile/update", primary: true },
+  update: { label: "Review & Update Profile", path: "/dashboard/profile/update", primary: true },
+  updated: { label: "View My Profile", path: "/dashboard/profile", primary: true },
+};
+
+export function resolveEmailActions(link: string | null | undefined, appUrl: string) {
+  const base = appUrl.trim().replace(/\/+$/, "");
+  if (!/^https?:\/\//i.test(base)) return [];
+  const raw = (link ?? "").trim();
+  if (!raw) return [];
+
+  if (raw.startsWith("/") && !raw.startsWith("//")) {
+    return [{ id: "open", label: "Open in YALI AMS", url: `${base}${raw}`, primary: true }];
+  }
+  if (/^https?:\/\//i.test(raw)) {
+    return [{ id: "open", label: "Open Link", url: raw, primary: true }];
+  }
+
+  const parts = raw
+    .split("+")
+    .map((p) => p.trim().toLowerCase())
+    .filter(Boolean);
+  const resolved: { id: string; label: string; url: string; primary: boolean }[] = [];
+  const seen = new Set<string>();
+  for (const part of parts) {
+    const def = EMAIL_ACTION_DESTINATIONS[part];
+    if (!def || seen.has(part)) continue;
+    seen.add(part);
+    resolved.push({
+      id: part,
+      label: def.label,
+      url: `${base}${def.path}`,
+      primary: resolved.length === 0 || Boolean(def.primary),
+    });
+  }
+  return resolved;
+}
+
+function sanitizeEmailBodyHtml(raw: string, appUrl: string): string {
+  const base = appUrl.trim().replace(/\/+$/, "");
+  const allowed = new Set(["b", "strong", "i", "em", "u", "a", "p", "br", "ul", "ol", "li", "span"]);
+  const stripped = raw
+    .replace(/<!--[\s\S]*?-->/g, "")
+    .replace(/<(script|style|iframe|object|embed|svg|math|noscript|template)\b[^>]*>[\s\S]*?<\/\1>/gi, "")
+    .replace(/<(script|style|iframe|object|embed|svg|math|noscript|template)\b[^>]*\/?>/gi, "");
+
+  return stripped.replace(/<\/?([a-z0-9-]+)([^>]*)>/gi, (full, rawTag: string, rawAttrs: string) => {
+    const tag = rawTag.toLowerCase();
+    if (!allowed.has(tag)) return "";
+    if (full.startsWith("</")) return tag === "br" ? "" : `</${tag}>`;
+    if (tag === "br") return "<br />";
+    if (tag === "p") return '<p style="margin:0 0 14px;font-size:15px;line-height:1.65;color:#1f2937;">';
+    if (tag === "a") {
+      const hrefMatch = rawAttrs.match(/\bhref\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s"'=<>`]+))/i);
+      const href = (hrefMatch?.[1] ?? hrefMatch?.[2] ?? hrefMatch?.[3] ?? "").trim();
+      if (!/^(https?:\/\/|\/(?!\/))/i.test(href)) return "<span>";
+      const absolute = href.startsWith("/") ? `${base}${href}` : href;
+      return `<a href="${escapeHtml(absolute)}" style="color:#0f3d2e;font-weight:600;text-decoration:underline;">`;
+    }
+    return `<${tag}>`;
+  });
+}
+
+function htmlToPlainText(raw: string): string {
+  return raw
+    .replace(/<(script|style)\b[^>]*>[\s\S]*?<\/\1>/gi, " ")
+    .replace(/<\/p>/gi, "\n\n")
+    .replace(/<br\s*\/?>/gi, "\n")
+    .replace(/<[^>]+>/g, " ")
+    .replace(/&nbsp;/gi, " ")
+    .replace(/&amp;/gi, "&")
+    .replace(/&lt;/gi, "<")
+    .replace(/&gt;/gi, ">")
+    .replace(/&quot;/gi, '"')
+    .replace(/&#39;/gi, "'")
+    .replace(/[ \t]+\n/g, "\n")
+    .replace(/\n{3,}/g, "\n\n")
+    .trim();
+}
+
+export function notificationTemplateEmail({
+  firstName,
+  title,
+  rawMessage,
+  link,
+  appUrl,
+}: {
+  firstName: string;
+  title: string;
+  rawMessage: string;
+  link?: string | null;
+  appUrl: string;
+}) {
+  const name = firstName.trim() || "there";
+  const personalized = rawMessage.replace(/\[name\]/gi, escapeHtml(name));
+  const looksLikeHtml = /<\/?[a-z][\s\S]*>/i.test(personalized);
+  const bodyHtml = looksLikeHtml
+    ? sanitizeEmailBodyHtml(personalized, appUrl)
+    : `<p style="margin:0 0 16px;font-size:15px;line-height:1.65;color:#1f2937;">${escapeHtml(rawMessage.replace(/\[name\]/gi, name)).replace(/\r?\n/g, "<br />")}</p>`;
+
+  const actions = resolveEmailActions(link, appUrl);
+  const buttonsHtml =
+    actions.length > 0
+      ? `<table role="presentation" border="0" cellpadding="0" cellspacing="0" style="margin:20px 0 8px;">
+          <tr>
+            ${actions
+              .map((act, idx) => {
+                const isPrimary = idx === 0;
+                const cellStyle = isPrimary
+                  ? "border-radius:10px;background:#0f3d2e;"
+                  : "border-radius:10px;background:#ffffff;border:1px solid #d1d5db;";
+                const linkStyle = isPrimary
+                  ? `display:inline-block;padding:12px 20px;font-family:${FONT_STACK};font-size:14px;font-weight:700;line-height:1.2;color:#ffffff;text-decoration:none;border-radius:10px;`
+                  : `display:inline-block;padding:11px 18px;font-family:${FONT_STACK};font-size:14px;font-weight:600;line-height:1.2;color:#0f3d2e;text-decoration:none;border-radius:10px;`;
+                return `<td align="center" style="${cellStyle}"><a href="${escapeHtml(act.url)}" style="${linkStyle}">${escapeHtml(act.label)}</a></td>${idx < actions.length - 1 ? '<td width="10">&nbsp;</td>' : ""}`;
+              })
+              .join("")}
+          </tr>
+        </table>`
+      : "";
+
+  const plainBody = htmlToPlainText(rawMessage.replace(/\[name\]/gi, name));
+  const plainActions = actions.map((act) => `${act.label}: ${act.url}`).join("\n");
+
+  return {
+    subject: title,
+    html: shell({
+      title,
+      preheader: plainBody.slice(0, 140),
+      body: `${bodyHtml}${buttonsHtml}`,
+    }),
+    text: `${plainBody}${plainActions ? `\n\nActions:\n${plainActions}` : ""}`,
+  };
+}

@@ -52,6 +52,55 @@ export type Database = {
           },
         ];
       };
+      broadcast_campaigns: {
+        Row: {
+          audience_filter: NonNullable<Json>;
+          created_at: string;
+          created_by: string | null;
+          id: string;
+          link: string | null;
+          message: string;
+          queued_email_count: number;
+          recipient_count: number;
+          scheduled_for: string;
+          send_email: boolean;
+          send_in_app: boolean;
+          template_usage: string | null;
+          title: string;
+        };
+        ComputedFields: never;
+        Insert: {
+          audience_filter?: NonNullable<Json>;
+          created_at?: string;
+          created_by?: string | null;
+          id?: string;
+          link?: string | null;
+          message: string;
+          queued_email_count?: number;
+          recipient_count?: number;
+          scheduled_for?: string;
+          send_email?: boolean;
+          send_in_app?: boolean;
+          template_usage?: string | null;
+          title: string;
+        };
+        Update: {
+          audience_filter?: NonNullable<Json>;
+          created_at?: string;
+          created_by?: string | null;
+          id?: string;
+          link?: string | null;
+          message?: string;
+          queued_email_count?: number;
+          recipient_count?: number;
+          scheduled_for?: string;
+          send_email?: boolean;
+          send_in_app?: boolean;
+          template_usage?: string | null;
+          title?: string;
+        };
+        Relationships: [];
+      };
       cohorts: {
         Row: {
           created_at: string;
@@ -211,6 +260,70 @@ export type Database = {
           id?: string;
           name?: string;
           province?: string | null;
+          updated_at?: string;
+        };
+        Relationships: [];
+      };
+      email_queue: {
+        Row: {
+          attempts: number;
+          body: string;
+          campaign_id: string | null;
+          category: string;
+          created_at: string;
+          id: string;
+          last_error: string | null;
+          link: string | null;
+          notification_id: string | null;
+          recipient_email: string;
+          recipient_id: string | null;
+          recipient_name: string | null;
+          scheduled_for: string;
+          sent_at: string | null;
+          status: string;
+          subject: string;
+          template_usage: string | null;
+          updated_at: string;
+        };
+        ComputedFields: never;
+        Insert: {
+          attempts?: number;
+          body: string;
+          campaign_id?: string | null;
+          category: string;
+          created_at?: string;
+          id?: string;
+          last_error?: string | null;
+          link?: string | null;
+          notification_id?: string | null;
+          recipient_email: string;
+          recipient_id?: string | null;
+          recipient_name?: string | null;
+          scheduled_for?: string;
+          sent_at?: string | null;
+          status?: string;
+          subject: string;
+          template_usage?: string | null;
+          updated_at?: string;
+        };
+        Update: {
+          attempts?: number;
+          body?: string;
+          campaign_id?: string | null;
+          category?: string;
+          created_at?: string;
+          id?: string;
+          last_error?: string | null;
+          link?: string | null;
+          notification_id?: string | null;
+          recipient_email?: string;
+          recipient_id?: string | null;
+          recipient_name?: string | null;
+          scheduled_for?: string;
+          sent_at?: string | null;
+          status?: string;
+          subject?: string;
+          template_usage?: string | null;
           updated_at?: string;
         };
         Relationships: [];
@@ -620,6 +733,8 @@ export type Database = {
           created_at: string;
           district_id: string | null;
           email: string;
+          email_announcements_enabled: boolean;
+          email_reminders_enabled: boolean;
           embedding: string | null;
           facebook: string | null;
           first_name: string;
@@ -653,6 +768,8 @@ export type Database = {
           created_at?: string;
           district_id?: string | null;
           email: string;
+          email_announcements_enabled?: boolean;
+          email_reminders_enabled?: boolean;
           embedding?: string | null;
           facebook?: string | null;
           first_name: string;
@@ -685,6 +802,8 @@ export type Database = {
           created_at?: string;
           district_id?: string | null;
           email?: string;
+          email_announcements_enabled?: boolean;
+          email_reminders_enabled?: boolean;
           embedding?: string | null;
           facebook?: string | null;
           first_name?: string;
@@ -963,6 +1082,26 @@ export type Database = {
       [_ in never]: never;
     };
     Functions: {
+      admin_cohort_distribution: {
+        Args: Record<PropertyKey, never>;
+        Returns: {
+          cohort_id: number | null;
+          cohort_name: string;
+          complete_count: number;
+          member_count: number;
+        }[];
+      };
+      admin_email_queue_summary: {
+        Args: Record<PropertyKey, never>;
+        Returns: {
+          due_now_count: number;
+          failed_count: number;
+          pending_count: number;
+          processing_count: number;
+          sent_count: number;
+          skipped_count: number;
+        }[];
+      };
       admin_export_members: {
         Args: Record<PropertyKey, never>;
         Returns: {
@@ -974,6 +1113,11 @@ export type Database = {
           phone: string | null;
           whatsapp: string | null;
           bio: string | null;
+          linkedin: string | null;
+          instagram: string | null;
+          facebook: string | null;
+          twitter: string | null;
+          avatar_path: string | null;
           gender_name: string | null;
           country_name: string | null;
           state_name: string | null;
@@ -985,9 +1129,83 @@ export type Database = {
           organization_names: string;
           organization_relations: string;
           organization_positions: string;
+          role: "admin" | "user";
           status: "invited" | "active" | "inactive" | "deleted";
           created_at: string;
           updated_at: string;
+        }[];
+      };
+      admin_incomplete_members: {
+        Args: {
+          p_cohort_id?: number | null;
+          p_limit?: number;
+          p_missing_field?: string | null;
+          p_search?: string | null;
+        };
+        Returns: {
+          cohort_id: number | null;
+          cohort_name: string | null;
+          completeness_pct: number;
+          email: string;
+          email_reminders_enabled: boolean;
+          first_name: string;
+          has_bio: boolean;
+          has_location: boolean;
+          has_organization: boolean;
+          has_track: boolean;
+          id: string;
+          last_name: string;
+          last_nudged_at: string | null;
+          status: "invited" | "active" | "inactive" | "deleted";
+          track_name: string | null;
+        }[];
+      };
+      admin_profile_data_health: {
+        Args: Record<PropertyKey, never>;
+        Returns: {
+          active_members: number;
+          avg_completeness_pct: number;
+          email_announcements_opted_in: number;
+          email_reminders_opted_in: number;
+          fully_complete_count: number;
+          invited_members: number;
+          total_members: number;
+          with_bio_count: number;
+          with_location_count: number;
+          with_organization_count: number;
+          with_track_count: number;
+        }[];
+      };
+      admin_sector_distribution: {
+        Args: Record<PropertyKey, never>;
+        Returns: {
+          member_count: number;
+          sector_id: string;
+          sector_name: string;
+        }[];
+      };
+      admin_track_distribution: {
+        Args: Record<PropertyKey, never>;
+        Returns: {
+          complete_count: number;
+          member_count: number;
+          track_id: string | null;
+          track_name: string;
+        }[];
+      };
+      claim_email_queue_batch: {
+        Args: { p_limit?: number };
+        Returns: {
+          attempts: number;
+          body: string;
+          category: string;
+          id: string;
+          link: string | null;
+          recipient_email: string;
+          recipient_id: string | null;
+          recipient_name: string | null;
+          subject: string;
+          template_usage: string | null;
         }[];
       };
       dashboard_activity_trend: {

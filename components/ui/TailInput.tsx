@@ -14,6 +14,7 @@ interface TailwindInputProps {
   multiline?: boolean;
   rows?: number;
   disabled?: boolean;
+  list?: string;
 }
 
 export const TailwindInput = React.memo(
@@ -31,6 +32,7 @@ export const TailwindInput = React.memo(
     multiline = false,
     rows = 3,
     disabled = false,
+    list,
   }: TailwindInputProps) => {
     const generatedId = useId();
     const inputId = id || generatedId;
@@ -69,6 +71,7 @@ export const TailwindInput = React.memo(
             placeholder={placeholder}
             disabled={disabled}
             required={required}
+            list={list}
             aria-invalid={error || undefined}
             aria-describedby={helperId}
             className={`${baseClasses} min-h-[44px] sm:min-h-[40px]`}

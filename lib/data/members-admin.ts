@@ -2,6 +2,12 @@ import { getSupabaseBrowserClient } from "./client";
 
 export type MemberAvatar = { name: string; type: string; data: string };
 
+export type MemberOrganizationInput = {
+  name: string;
+  relation?: "founded" | "employed";
+  position?: string;
+};
+
 export type NewMemberInput = {
   firstName: string;
   middleName?: string;
@@ -24,6 +30,7 @@ export type NewMemberInput = {
   districtName?: string | null;
   sectorId?: string;
   sectorName?: string | null;
+  nearestLandmark?: string;
   nearlestLandmark?: string;
   cohortId?: string | number | null;
   cohortName?: string | null;
@@ -31,6 +38,39 @@ export type NewMemberInput = {
   trackName?: string | null;
   avatar?: MemberAvatar;
   avatarUrl?: string | null;
+  role?: "admin" | "user";
+  organizations?: MemberOrganizationInput[];
+};
+
+export type AdminExportMemberRow = {
+  id: string;
+  first_name: string;
+  middle_name: string | null;
+  last_name: string;
+  email: string;
+  phone: string | null;
+  whatsapp: string | null;
+  bio: string | null;
+  linkedin: string | null;
+  instagram: string | null;
+  facebook: string | null;
+  twitter: string | null;
+  avatar_path: string | null;
+  gender_name: string | null;
+  country_name: string | null;
+  state_name: string | null;
+  district_name: string | null;
+  sector_name: string | null;
+  cohort_name: string | null;
+  track_name: string | null;
+  nearest_landmark: string | null;
+  organization_names: string;
+  organization_relations: string;
+  organization_positions: string;
+  role: "admin" | "user";
+  status: string;
+  created_at: string;
+  updated_at: string;
 };
 
 type FunctionResult<T> = T & { error?: string };
@@ -143,34 +183,23 @@ export async function importMembers(rows: NewMemberInput[], options?: { sendEmai
   });
 }
 
+export async function sendTemplateTestEmail(input: {
+  usage: string;
+  message: string;
+  link?: string | null;
+  email?: string;
+}) {
+  return invoke<{ sent: boolean; to: string; id: string | null }>({
+    action: "send-template-email",
+    ...input,
+  });
+}
+
 export async function exportMembers() {
   const supabase = getSupabaseBrowserClient();
   const { data, error } = await supabase.rpc("admin_export_members");
   if (error) throw error;
-  return (data ?? []) as {
-    id: string;
-    first_name: string;
-    middle_name: string | null;
-    last_name: string;
-    email: string;
-    phone: string | null;
-    whatsapp: string | null;
-    bio: string | null;
-    gender_name: string | null;
-    country_name: string | null;
-    state_name: string | null;
-    district_name: string | null;
-    sector_name: string | null;
-    cohort_name: string | null;
-    track_name: string | null;
-    nearest_landmark: string | null;
-    organization_names: string;
-    organization_relations: string;
-    organization_positions: string;
-    status: string;
-    created_at: string;
-    updated_at: string;
-  }[];
+  return (data ?? []) as AdminExportMemberRow[];
 }
 
 export async function fileToAvatar(file: File): Promise<MemberAvatar> {

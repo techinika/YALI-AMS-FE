@@ -1,11 +1,12 @@
 "use client";
 
 import React, { useEffect, useMemo, useState } from "react";
-import { User, MessageSquare, Clock, Bell, BarChart3, RefreshCw, Trophy } from "lucide-react";
+import { Activity, User, MessageSquare, Clock, Bell, BarChart3, RefreshCw, Trophy, Megaphone } from "lucide-react";
 import Link from "next/link";
 import { useQuery } from "@tanstack/react-query";
 import { getDashboardStats } from "@/lib/data/stats";
 import { listActivityTrend, listTopMembers } from "@/lib/data/activity";
+import { getProfileDataHealth } from "@/lib/data/campaigns-health";
 import { useCurrentUser } from "@/lib/data/use-current-user";
 import { RecentEventsCard } from "../parts/RecentEvents";
 import { PageHeader } from "../parts/PageHeader";
@@ -218,6 +219,94 @@ const TopMembersCard = ({
   );
 };
 
+const AdminDataHealthCard = ({ enabled }: { enabled: boolean }) => {
+  const { data, isLoading, isError, refetch } = useQuery({
+    queryKey: ["admin", "data-health", "summary"],
+    queryFn: getProfileDataHealth,
+    enabled,
+  });
+
+  if (!enabled) return null;
+
+  const total = data?.total_members ?? 0;
+  const pct = (n: number) => (total > 0 ? Math.round((n / total) * 100) : 0);
+  const pillars = [
+    { label: "Bio", rate: pct(data?.with_bio_count ?? 0), count: data?.with_bio_count ?? 0 },
+    { label: "Organization", rate: pct(data?.with_organization_count ?? 0), count: data?.with_organization_count ?? 0 },
+    { label: "Location", rate: pct(data?.with_location_count ?? 0), count: data?.with_location_count ?? 0 },
+    { label: "Track", rate: pct(data?.with_track_count ?? 0), count: data?.with_track_count ?? 0 },
+  ];
+
+  return (
+    <section
+      aria-label="Profile completeness and outreach"
+      className="rounded-xl border border-border bg-card p-5 sm:p-6 space-y-4"
+    >
+      <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
+        <div>
+          <h2 className="flex items-center text-base sm:text-lg font-semibold text-foreground">
+            <Activity className="mr-2 h-5 w-5 text-primary" aria-hidden="true" />
+            Alumni profile completeness &amp; outreach
+          </h2>
+          <p className="text-xs text-muted-foreground mt-0.5 tabular-nums">
+            {isLoading
+              ? "Loading completeness metrics..."
+              : `${Number(data?.avg_completeness_pct ?? 0).toFixed(0)}% average completeness · ${(data?.fully_complete_count ?? 0).toLocaleString()} / ${total.toLocaleString()} alumni have all 4 pillars`}
+          </p>
+        </div>
+        <div className="flex flex-wrap items-center gap-2">
+          <Link
+            href="/dashboard/data?tab=campaigns"
+            className="inline-flex min-h-[38px] items-center gap-1.5 rounded-lg border border-border bg-background px-3.5 py-1.5 text-xs font-semibold text-foreground hover:bg-accent whitespace-nowrap"
+          >
+            <Megaphone className="h-3.5 w-3.5" aria-hidden="true" />
+            Broadcast announcement
+          </Link>
+          <Link
+            href="/dashboard/data?tab=health"
+            className="inline-flex min-h-[38px] items-center gap-1.5 rounded-lg bg-primary px-3.5 py-1.5 text-xs font-semibold text-primary-foreground hover:bg-primary/90 whitespace-nowrap"
+          >
+            Open Data Health &amp; Nudges
+          </Link>
+        </div>
+      </div>
+
+      {isError ? (
+        <div className="flex items-center justify-between gap-3 rounded-lg border border-red-200 bg-red-50 p-3">
+          <p className="text-xs text-red-700">Could not load profile completeness metrics.</p>
+          <button
+            type="button"
+            onClick={() => refetch()}
+            className="text-xs font-semibold text-red-700 underline"
+          >
+            Retry
+          </button>
+        </div>
+      ) : (
+        <div className="grid grid-cols-2 lg:grid-cols-4 gap-4 border-t border-border pt-4">
+          {pillars.map((p) => (
+            <div key={p.label} className="space-y-1.5">
+              <div className="flex items-center justify-between text-xs">
+                <span className="font-medium text-foreground">{p.label}</span>
+                <span className="font-semibold text-foreground tabular-nums">{p.rate}%</span>
+              </div>
+              <div className="h-2 w-full overflow-hidden rounded-full bg-muted">
+                <div
+                  className="h-full rounded-full bg-primary transition-[width] duration-300"
+                  style={{ width: `${isLoading ? 0 : p.rate}%` }}
+                />
+              </div>
+              <p className="text-[11px] text-muted-foreground tabular-nums">
+                {isLoading ? "…" : `${p.count.toLocaleString()} / ${total.toLocaleString()}`}
+              </p>
+            </div>
+          ))}
+        </div>
+      )}
+    </section>
+  );
+};
+
 export default function DashboardHome() {
   const { role } = useCurrentUser();
   const {
@@ -286,6 +375,8 @@ export default function DashboardHome() {
           </div>
         )}
       </section>
+
+      <AdminDataHealthCard enabled={role === "admin"} />
 
       <section
         aria-label="Activity and insights"

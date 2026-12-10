@@ -19,12 +19,7 @@ import { upsertDirectConversationCache } from "@/lib/utils/chat-title";
 import { listCohorts, listCountries, listTracks } from "@/lib/data/reference";
 import { parseDirectorySearch } from "@/lib/data/matchmaking";
 import { useCurrentUser } from "@/lib/data/use-current-user";
-
-function csvCell(value: unknown) {
-  const text = value === null || value === undefined ? "" : String(value);
-  const safe = /^[=+\-@\t\r]/.test(text) ? `'${text}` : text;
-  return `"${safe.replace(/"/g, '""')}"`;
-}
+import { buildMembersCsv } from "@/lib/utils/member-csv";
 
 function StatusIndicator({ status }: { status?: string }) {
   const isActive = status === userStatusTypes.ACTIVE;
@@ -307,27 +302,8 @@ const MembersPage = () => {
   const exportToExcel = async () => {
     try {
       const rows = await exportMembers();
-
-      const header = [
-        "First name", "Middle name", "Last name", "Email", "Phone", "WhatsApp",
-        "Gender", "Country", "Province/State", "District", "Sector", "Track",
-        "Cohort", "Nearest Landmark", "Organizations", "Relation", "Position",
-        "Status", "Created At", "Updated At",
-      ];
-      const lines = rows.map((row) => [
-        row.first_name, row.middle_name ?? "", row.last_name, row.email,
-        row.phone ?? "", row.whatsapp ?? "", row.gender_name ?? "",
-        row.country_name ?? "", row.state_name ?? "",
-        row.district_name ?? "", row.sector_name ?? "",
-        row.track_name ?? "", row.cohort_name ?? "", row.nearest_landmark ?? "",
-        row.organization_names, row.organization_relations, row.organization_positions,
-        row.status,
-        row.created_at ? new Date(row.created_at).toLocaleString() : "",
-        row.updated_at ? new Date(row.updated_at).toLocaleString() : "",
-      ]);
-
-      const csv = [header, ...lines].map((line) => line.map(csvCell).join(",")).join("\n");
-      const blob = new Blob([csv], { type: "text/csv;charset=utf-8;" });
+      const csv = buildMembersCsv(rows);
+      const blob = new Blob(["\uFEFF", csv], { type: "text/csv;charset=utf-8;" });
       const url = URL.createObjectURL(blob);
       const anchor = document.createElement("a");
       anchor.href = url;

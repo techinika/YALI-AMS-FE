@@ -22,7 +22,8 @@
 // prefix.
 
 import { createClient } from "npm:@supabase/supabase-js@2";
-import { invitationEmail, testEmail } from "../_shared/email-templates.ts";
+import { constantTimeEqual, dispatchEmailQueue } from "../_shared/email-queue.ts";
+import { invitationEmail, notificationTemplateEmail, testEmail } from "../_shared/email-templates.ts";
 import { resendConfigured, sendEmail, sendEmailBatch } from "../_shared/resend.ts";
 
 function parseAllowedOrigins(): string[] {
@@ -80,10 +81,23 @@ function randomPassword() {
   return Array.from(bytes, (b) => b.toString(16).padStart(2, "0")).join("");
 }
 
+const PLACEHOLDER_VALUES = new Set(["---", "n/a", "na", "null", "undefined", "-"]);
+
 function clean(value: unknown): string | null {
   if (typeof value !== "string") return null;
   const trimmed = value.trim();
-  return trimmed.length ? trimmed : null;
+  if (!trimmed.length || PLACEHOLDER_VALUES.has(trimmed.toLowerCase())) {
+    return null;
+  }
+  return trimmed;
+}
+
+function normalizeOrgRelation(raw: unknown): "founded" | "employed" {
+  const val = typeof raw === "string" ? raw.trim().toLowerCase() : "";
+  if (val === "founded" || val === "founder" || val === "co-founder" || val === "owner") {
+    return "founded";
+  }
+  return "employed";
 }
 
 function toInt(value: unknown): number | null {
@@ -144,61 +158,87 @@ Deno.serve(async (req) => {
 
   try {
     const authHeader = req.headers.get("Authorization") ?? "";
-    const token = authHeader.replace(/^Bearer\s+/i, "");
+    const token = authHeader.replace(/^Bearer\s+/i, "").trim();
     if (!token) return json({ error: "Unauthorized" }, 401);
 
-    const { data: userData, error: userError } = await admin.auth.getUser(token);
-    if (userError || !userData.user) return json({ error: "Unauthorized" }, 401);
-
-    const { data: caller, error: callerError } = await admin
-      .from("profiles")
-      .select("role")
-      .eq("id", userData.user.id)
-      .maybeSingle();
-    if (callerError) return json({ error: "Could not verify your role" }, 500);
-    const isAdmin = caller?.role === "admin";
-    const me = userData.user.id;
-    const appUrl = resolveAppUrl(req);
+    const cronSecret = Deno.env.get("CRON_SECRET")?.trim() ?? "";
+    const isCronCaller = Boolean(cronSecret && constantTimeEqual(token, cronSecret));
 
     const body = await req.json().catch(() => ({}));
     const action = body?.action;
 
-    if (!isAdmin && action !== "update") {
-      return json({ error: "Admin access required" }, 403);
-    }
-    if (action === "update" && !isAdmin && clean(body.userId) !== me) {
-      return json({ error: "You can only update your own profile" }, 403);
+    let isAdmin = false;
+    let me: string | null = null;
+    let callerEmail: string | null = null;
+
+    if (isCronCaller) {
+      if (action !== "dispatch-email-queue") {
+        return json({ error: "Forbidden for cron token" }, 403);
+      }
+    } else {
+      const { data: userData, error: userError } = await admin.auth.getUser(token);
+      if (userError || !userData.user) return json({ error: "Unauthorized" }, 401);
+
+      const { data: caller, error: callerError } = await admin
+        .from("profiles")
+        .select("role")
+        .eq("id", userData.user.id)
+        .maybeSingle();
+      if (callerError) return json({ error: "Could not verify your role" }, 500);
+      isAdmin = caller?.role === "admin";
+      me = userData.user.id;
+      callerEmail = userData.user.email ?? null;
+
+      if (!isAdmin && action !== "update") {
+        return json({ error: "Admin access required" }, 403);
+      }
+      if (action === "update" && !isAdmin && clean(body.userId) !== me) {
+        return json({ error: "You can only update your own profile" }, 403);
+      }
     }
 
+    const appUrl = resolveAppUrl(req);
+
     const findProfileByEmail = async (email: string) => {
-      const { data } = await admin.from("profiles").select("id, status").ilike("email", email).maybeSingle();
-      return data as { id: string; status: string } | null;
+      const { data } = await admin
+        .from("profiles")
+        .select("id, status, email_reminders_enabled")
+        .ilike("email", email)
+        .maybeSingle();
+      return data as { id: string; status: string; email_reminders_enabled: boolean } | null;
     };
 
     const notificationFor = async (firstName: string) => {
       const { data: template } = await admin
         .from("notification_templates")
-        .select("message")
+        .select("message, link")
         .eq("usage", "signup")
         .maybeSingle();
       const message = (template?.message as string | undefined)?.replace(/\[name\]/g, firstName) ??
         `Hi ${firstName}, your YALI AMS account has been created!`;
-      return { title: "ACCOUNT: Your new account has been created!", message, opened: false };
+      return {
+        title: "ACCOUNT: Your new account has been created!",
+        message,
+        link: (template?.link as string | null | undefined) ?? null,
+        opened: false,
+      };
     };
 
-    type LookupCache = Record<string, Map<string, string | number>>;
+    type LookupCache = Record<string, { byName: Map<string, string | number>; byId: Map<string, string | number> }>;
 
     const preloadLookups = async (): Promise<LookupCache> => {
       const tables = ["genders", "cohorts", "tracks", "countries", "districts", "sectors", "states"];
       const entries = await Promise.all(
         tables.map(async (table) => {
           const { data } = await admin.from(table).select("id, name");
-          const map = new Map<string, string | number>();
+          const byName = new Map<string, string | number>();
+          const byId = new Map<string, string | number>();
           for (const row of (data ?? []) as Array<{ id: string | number; name?: string | null }>) {
+            byId.set(String(row.id).trim().toLowerCase(), row.id);
             const key = (row.name ?? "").trim().toLowerCase();
-            if (key && !map.has(key)) map.set(key, row.id);
+            if (key && !byName.has(key)) byName.set(key, row.id);
           }
-          return [table, map] as const;
+          return [table, { byName, byId }] as const;
         })
       );
       return Object.fromEntries(entries);
@@ -223,10 +263,15 @@ Deno.serve(async (req) => {
       const lookupId = async (table: string, value: unknown): Promise<string | number | null> => {
         const term = clean(value);
         if (!term) return null;
+        const normalized = term.toLowerCase();
         const cached = options?.lookups?.[table];
-        if (cached) return cached.get(term.toLowerCase()) ?? null;
-        const { data } = await admin.from(table).select("id").ilike("name", term).limit(1).maybeSingle();
-        return (data?.id as string | number | undefined) ?? null;
+        if (cached) {
+          return cached.byName.get(normalized) ?? cached.byId.get(normalized) ?? null;
+        }
+        const { data: byName } = await admin.from(table).select("id").ilike("name", term).limit(1).maybeSingle();
+        if (byName?.id !== undefined && byName?.id !== null) return byName.id as string | number;
+        const { data: byId } = await admin.from(table).select("id").eq("id", term).limit(1).maybeSingle();
+        return (byId?.id as string | number | undefined) ?? null;
       };
 
       const genderId = toInt(input.genderId) ?? (await lookupId("genders", input.genderName));
@@ -236,6 +281,8 @@ Deno.serve(async (req) => {
       const districtId = clean(input.districtId) ?? (await lookupId("districts", input.districtName));
       const sectorId = clean(input.sectorId) ?? (await lookupId("sectors", input.sectorName));
       const stateId = clean(input.stateId) ?? (await lookupId("states", input.stateName));
+      const requestedRole = clean(input.role)?.toLowerCase();
+      const memberRole = requestedRole === "admin" ? "admin" : "user";
 
       const avatar = decodeAvatar(input.avatar);
       const avatarUrl = clean(input.avatarUrl);
@@ -286,10 +333,10 @@ Deno.serve(async (req) => {
           state_id: stateId as string | null,
           district_id: districtId as string | null,
           sector_id: sectorId as string | null,
-          nearest_landmark: clean(input.nearlestLandmark ?? input.nearestLandmark),
+          nearest_landmark: clean(input.nearestLandmark ?? input.nearlestLandmark),
           cohort_id: cohortId as number | null,
           track_id: trackId as string | null,
-          role: "user",
+          role: memberRole,
           status: "invited",
         } as never).eq("id", userId);
         if (profileError) {
@@ -312,6 +359,49 @@ Deno.serve(async (req) => {
         await admin.from("profiles").update({ avatar_path: publicUrl.publicUrl } as never).eq("id", userId);
       }
 
+      // Link optional organizations (e.g. from round-trip CSV re-import).
+      const orgInputs = Array.isArray(input.organizations) ? input.organizations : [];
+      if (userId && orgInputs.length > 0) {
+        for (const rawOrg of orgInputs) {
+          if (!rawOrg || typeof rawOrg !== "object") continue;
+          const orgName = clean((rawOrg as { name?: unknown }).name);
+          if (!orgName) continue;
+          const relation = normalizeOrgRelation((rawOrg as { relation?: unknown }).relation);
+          const position = clean((rawOrg as { position?: unknown }).position);
+
+          const { data: foundOrg } = await admin
+            .from("organizations")
+            .select("id")
+            .ilike("name", orgName)
+            .limit(1)
+            .maybeSingle();
+
+          let orgId = (foundOrg as { id?: string } | null)?.id ?? null;
+          if (!orgId) {
+            const { data: createdOrg } = await admin
+              .from("organizations")
+              .insert({ name: orgName, added_by: userId } as never)
+              .select("id")
+              .single();
+            orgId = (createdOrg as { id?: string } | null)?.id ?? null;
+          }
+
+          if (orgId) {
+            await admin
+              .from("user_organizations")
+              .upsert(
+                {
+                  user_id: userId,
+                  organization_id: orgId,
+                  relation,
+                  position,
+                } as never,
+                { onConflict: "user_id,organization_id" }
+              );
+          }
+        }
+      }
+
       let inviteLink: string | null = null;
       let linkError: string | null = null;
       if (options?.inviteLink !== false) {
@@ -331,10 +421,15 @@ Deno.serve(async (req) => {
           : properties?.action_link ?? null;
       }
 
-      await admin.from("notifications").insert({
-        receiver_id: userId,
-        ...(await notificationFor(firstName)),
-      } as never);
+      const signupNotification = await notificationFor(firstName);
+      const { data: insertedNotif } = await admin
+        .from("notifications")
+        .insert({
+          receiver_id: userId,
+          ...signupNotification,
+        } as never)
+        .select("id")
+        .maybeSingle();
 
       let emailSent = false;
       let emailError: string | null = linkError;
@@ -345,6 +440,29 @@ Deno.serve(async (req) => {
         });
         emailSent = result.ok;
         emailError = result.ok ? null : result.error ?? "Could not send the invitation email.";
+      }
+
+      // Wire signup notification into the scheduled email queue (scheduled +24h when
+      // an immediate invitation was sent so the member gets a welcome onboarding nudge).
+      if (userId) {
+        const remindersOptedIn = existing ? existing.email_reminders_enabled !== false : true;
+        const welcomeScheduledFor = emailSent
+          ? new Date(Date.now() + 24 * 60 * 60 * 1000).toISOString()
+          : new Date().toISOString();
+        await admin.from("email_queue").insert({
+          recipient_id: userId,
+          recipient_email: email,
+          recipient_name: firstName,
+          category: "signup_welcome",
+          template_usage: "signup",
+          subject: "Welcome to YALI AMS — Complete your alumni profile",
+          body: signupNotification.message,
+          link: signupNotification.link,
+          notification_id: (insertedNotif as { id?: string } | null)?.id ?? null,
+          status: remindersOptedIn ? "pending" : "skipped",
+          last_error: remindersOptedIn ? null : "Recipient opted out of reminder emails.",
+          scheduled_for: welcomeScheduledFor,
+        } as never);
       }
 
       return { userId, email, firstName, inviteLink, emailSent, emailError };
@@ -404,7 +522,7 @@ Deno.serve(async (req) => {
 
       const { data: updatedProfile } = await admin
         .from("profiles")
-        .select("first_name")
+        .select("first_name, email, email_reminders_enabled")
         .eq("id", userId)
         .maybeSingle();
       const { data: updatedTemplate } = await admin
@@ -413,12 +531,44 @@ Deno.serve(async (req) => {
         .eq("usage", "updated")
         .maybeSingle();
       if (updatedTemplate?.message) {
-        await admin.from("notifications").insert({
-          receiver_id: userId,
-          title: "PROFILE: Your profile was updated",
-          message: String(updatedTemplate.message).replace(/\[name\]/g, updatedProfile?.first_name ?? "there"),
-          link: updatedTemplate.link ?? null,
-        } as never);
+        const updatedRecord = updatedProfile as {
+          first_name?: string | null;
+          email?: string | null;
+          email_reminders_enabled?: boolean | null;
+        } | null;
+        const personalizedMessage = String(updatedTemplate.message).replace(
+          /\[name\]/g,
+          updatedRecord?.first_name ?? "there"
+        );
+        const { data: updatedNotif } = await admin
+          .from("notifications")
+          .insert({
+            receiver_id: userId,
+            title: "PROFILE: Your profile was updated",
+            message: personalizedMessage,
+            link: updatedTemplate.link ?? null,
+          } as never)
+          .select("id")
+          .maybeSingle();
+
+        const targetEmail = clean(updatedRecord?.email);
+        const remindersEnabled = updatedRecord?.email_reminders_enabled !== false;
+        if (targetEmail && isEmail(targetEmail)) {
+          await admin.from("email_queue").insert({
+            recipient_id: userId,
+            recipient_email: targetEmail,
+            recipient_name: updatedRecord?.first_name ?? "there",
+            category: "profile_updated",
+            template_usage: "updated",
+            subject: "Your YALI AMS profile was updated",
+            body: personalizedMessage,
+            link: updatedTemplate.link ?? null,
+            notification_id: (updatedNotif as { id?: string } | null)?.id ?? null,
+            status: remindersEnabled ? "pending" : "skipped",
+            last_error: remindersEnabled ? null : "Recipient opted out of reminder emails.",
+            scheduled_for: new Date().toISOString(),
+          } as never);
+        }
       }
 
       return json({ user: { id: userId } });
@@ -555,7 +705,7 @@ Deno.serve(async (req) => {
     }
 
     if (action === "send-test-email") {
-      const to = clean(body.email) ?? userData.user.email;
+      const to = clean(body.email) ?? callerEmail;
       if (!to) return json({ error: "email is required" }, 400);
       if (!resendConfigured()) {
         return json({ error: "RESEND_API_KEY is not configured for this project." }, 500);
@@ -563,6 +713,470 @@ Deno.serve(async (req) => {
       const result = await sendEmail({ to, ...testEmail() });
       if (!result.ok) return json({ error: result.error ?? "Could not send the test email." }, 502);
       return json({ sent: true, id: result.id ?? null });
+    }
+
+    if (action === "send-template-email") {
+      const to = clean(body.email) ?? callerEmail;
+      if (!to || !isEmail(to)) return json({ error: "A valid recipient email is required." }, 400);
+      if (!resendConfigured()) {
+        return json({ error: "RESEND_API_KEY is not configured for this project." }, 500);
+      }
+      const usage = clean(body.usage) ?? "notification";
+      const rawMessage = typeof body.message === "string" ? body.message : "";
+      const link = typeof body.link === "string" ? body.link : null;
+      if (!rawMessage.trim()) return json({ error: "Template message is required." }, 400);
+
+      const { data: callerProfile } = me
+        ? await admin.from("profiles").select("first_name").eq("id", me).maybeSingle()
+        : { data: null };
+
+      const emailPayload = notificationTemplateEmail({
+        firstName: (callerProfile as { first_name?: string } | null)?.first_name ?? "Aline",
+        title: `YALI AMS (${usage.toUpperCase()} preview)`,
+        rawMessage,
+        link,
+        appUrl,
+      });
+      const result = await sendEmail({ to, ...emailPayload });
+      if (!result.ok) return json({ error: result.error ?? "Could not send template test email." }, 502);
+      return json({ sent: true, to, id: result.id ?? null });
+    }
+
+    if (action === "dispatch-email-queue") {
+      let remindersQueued = 0;
+      if (body.runProfileReminderCron === true) {
+        const { data: cronCount, error: cronErr } = await admin.rpc(
+          "generate_profile_update_notifications"
+        );
+        if (cronErr) return json({ error: cronErr.message }, 500);
+        remindersQueued = Number(cronCount ?? 0);
+      }
+
+      const dispatch = await dispatchEmailQueue(admin, appUrl, {
+        limit: toInt(body.limit) ?? 50,
+      });
+      return json({ remindersQueued, ...dispatch });
+    }
+
+    if (action === "retry-email-queue-item") {
+      const queueId = clean(body.id);
+      if (!queueId) return json({ error: "Queue item id is required." }, 400);
+      const { data: updatedItem, error: resetError } = await admin
+        .from("email_queue")
+        .update({
+          status: "pending",
+          scheduled_for: new Date().toISOString(),
+          last_error: null,
+        } as never)
+        .eq("id", queueId)
+        .eq("status", "failed")
+        .select("id")
+        .maybeSingle();
+
+      if (resetError) return json({ error: resetError.message }, 400);
+      if (!updatedItem) return json({ error: "Failed queue item not found." }, 404);
+
+      const dispatch =
+        body.dispatchNow !== false && resendConfigured()
+          ? await dispatchEmailQueue(admin, appUrl, { limit: 10 })
+          : null;
+
+      return json({ retried: true, dispatch });
+    }
+
+    if (action === "send-broadcast") {
+      const title = clean(body.title);
+      const rawMessage = typeof body.message === "string" ? body.message.trim() : "";
+      const link = clean(body.link);
+      const templateUsage = clean(body.templateUsage);
+      const sendInApp = body.sendInApp !== false;
+      const sendEmailFlag = body.sendEmail !== false;
+
+      if (!title || title.length > 160) {
+        return json({ error: "Announcement title is required (max 160 characters)." }, 400);
+      }
+      if (!rawMessage) {
+        return json({ error: "Announcement message is required." }, 400);
+      }
+      if (!sendInApp && !sendEmailFlag) {
+        return json({ error: "Select at least one delivery channel (In-App or Email)." }, 400);
+      }
+
+      const parsedSchedule = clean(body.scheduledFor)
+        ? new Date(String(body.scheduledFor))
+        : new Date();
+      if (Number.isNaN(parsedSchedule.getTime())) {
+        return json({ error: "Invalid schedule timestamp." }, 400);
+      }
+      const scheduledIso = parsedSchedule.toISOString();
+
+      const audience = (body.audience ?? {}) as {
+        cohortId?: unknown;
+        trackId?: unknown;
+        status?: unknown;
+        onlyIncomplete?: unknown;
+      };
+      const filterCohortId = toInt(audience.cohortId);
+      const filterTrackId = clean(audience.trackId);
+      const filterStatus = clean(audience.status);
+      const onlyIncomplete = Boolean(audience.onlyIncomplete);
+
+      let profileQuery = admin
+        .from("profiles")
+        .select(
+          "id, first_name, email, status, bio, country_id, state_id, district_id, sector_id, cohort_id, track_id, email_announcements_enabled"
+        )
+        .neq("status", "deleted");
+
+      if (filterCohortId !== null) profileQuery = profileQuery.eq("cohort_id", filterCohortId);
+      if (filterTrackId) profileQuery = profileQuery.eq("track_id", filterTrackId);
+      if (filterStatus && ["active", "inactive", "invited"].includes(filterStatus)) {
+        profileQuery = profileQuery.eq("status", filterStatus);
+      }
+
+      const { data: matchedProfiles, error: queryError } = await profileQuery;
+      if (queryError) return json({ error: queryError.message }, 500);
+
+      let recipients = (matchedProfiles ?? []) as Array<{
+        id: string;
+        first_name: string | null;
+        email: string | null;
+        status: string;
+        bio: string | null;
+        country_id: string | null;
+        state_id: string | null;
+        district_id: string | null;
+        sector_id: string | null;
+        cohort_id: number | null;
+        track_id: string | null;
+        email_announcements_enabled: boolean;
+      }>;
+
+      if (onlyIncomplete && recipients.length > 0) {
+        const [{ data: orgLinks }, { data: tracks }] = await Promise.all([
+          admin.from("user_organizations").select("user_id"),
+          admin.from("tracks").select("id, name"),
+        ]);
+        const usersWithOrg = new Set(
+          ((orgLinks ?? []) as Array<{ user_id: string }>).map((r) => r.user_id)
+        );
+        const unspecifiedTrackIds = new Set(
+          ((tracks ?? []) as Array<{ id: string; name: string }>)
+            .filter((t) => t.name.trim().toLowerCase() === "not specified")
+            .map((t) => t.id)
+        );
+
+        recipients = recipients.filter((p) => {
+          const hasBio = Boolean(p.bio && p.bio.trim().length > 0);
+          const hasOrg = usersWithOrg.has(p.id);
+          const hasLocation = Boolean(
+            p.country_id &&
+              ((p.country_id === "RW" && p.district_id && p.sector_id) ||
+                (p.country_id !== "RW" && p.state_id))
+          );
+          const hasTrack = Boolean(p.track_id && !unspecifiedTrackIds.has(p.track_id));
+          return !(hasBio && hasOrg && hasLocation && hasTrack);
+        });
+      }
+
+      if (recipients.length === 0) {
+        return json({ error: "No alumni match the selected audience filter." }, 400);
+      }
+
+      const optedInEmailRecipients = sendEmailFlag
+        ? recipients.filter(
+            (r) => r.email_announcements_enabled && r.email && isEmail(r.email.trim())
+          )
+        : [];
+
+      const { data: campaign, error: campaignError } = await admin
+        .from("broadcast_campaigns")
+        .insert({
+          title,
+          template_usage: templateUsage,
+          message: rawMessage,
+          link,
+          audience_filter: {
+            cohortId: filterCohortId,
+            trackId: filterTrackId,
+            status: filterStatus ?? "all",
+            onlyIncomplete,
+          },
+          send_in_app: sendInApp,
+          send_email: sendEmailFlag,
+          recipient_count: recipients.length,
+          queued_email_count: optedInEmailRecipients.length,
+          scheduled_for: scheduledIso,
+          created_by: me,
+        } as never)
+        .select("*")
+        .single();
+
+      if (campaignError || !campaign) {
+        return json({ error: campaignError?.message ?? "Could not record campaign." }, 500);
+      }
+
+      const campaignId = (campaign as { id: string }).id;
+      let inAppSent = 0;
+      let emailsQueued = 0;
+      let emailsSkipped = 0;
+
+      if (sendInApp) {
+        const notifRows = recipients.map((r) => ({
+          receiver_id: r.id,
+          title,
+          message: rawMessage.replace(/\[name\]/gi, (r.first_name ?? "there").trim() || "there"),
+          link,
+        }));
+        for (let i = 0; i < notifRows.length; i += 200) {
+          const chunk = notifRows.slice(i, i + 200);
+          const { error: insErr } = await admin.from("notifications").insert(chunk as never);
+          if (insErr) return json({ error: insErr.message }, 500);
+          inAppSent += chunk.length;
+        }
+      }
+
+      if (sendEmailFlag) {
+        const queueRows = recipients.map((r) => {
+          const emailAddr = (r.email ?? "").trim();
+          const validEmail = Boolean(emailAddr && isEmail(emailAddr));
+          const optedIn = r.email_announcements_enabled !== false;
+          const shouldSend = validEmail && optedIn;
+          if (shouldSend) emailsQueued++;
+          else emailsSkipped++;
+
+          const firstName = (r.first_name ?? "there").trim() || "there";
+          return {
+            recipient_id: r.id,
+            recipient_email: emailAddr || "unknown@invalid.local",
+            recipient_name: firstName,
+            category: "announcement",
+            template_usage: templateUsage,
+            subject: title,
+            body: rawMessage.replace(/\[name\]/gi, firstName),
+            link,
+            campaign_id: campaignId,
+            status: shouldSend ? "pending" : "skipped",
+            last_error: !validEmail
+              ? "No valid email address on profile."
+              : !optedIn
+                ? "Recipient opted out of announcement emails."
+                : null,
+            scheduled_for: scheduledIso,
+          };
+        });
+
+        for (let i = 0; i < queueRows.length; i += 200) {
+          const chunk = queueRows.slice(i, i + 200);
+          const { error: qErr } = await admin.from("email_queue").insert(chunk as never);
+          if (qErr) return json({ error: qErr.message }, 500);
+        }
+      }
+
+      const isDueNow = parsedSchedule.getTime() <= Date.now() + 5000;
+      const dispatch =
+        sendEmailFlag && isDueNow && body.dispatchNow !== false && resendConfigured()
+          ? await dispatchEmailQueue(admin, appUrl, {
+              limit: Math.min(100, Math.max(20, emailsQueued)),
+            })
+          : null;
+
+      return json({
+        campaign,
+        recipients: recipients.length,
+        inAppSent,
+        emailsQueued,
+        emailsSkipped,
+        dispatch,
+      });
+    }
+
+    if (action === "send-profile-nudges") {
+      const requestedIds = Array.isArray(body.userIds)
+        ? body.userIds.filter((id: unknown): id is string => typeof id === "string" && id.trim().length > 0)
+        : [];
+      const missingField = clean(body.missingField)?.toLowerCase() ?? null;
+      const filterCohortId = toInt(body.cohortId);
+      const search = clean(body.search)?.toLowerCase() ?? null;
+      const force = Boolean(body.force);
+
+      let profileQuery = admin
+        .from("profiles")
+        .select(
+          "id, first_name, last_name, email, status, bio, country_id, state_id, district_id, sector_id, cohort_id, track_id, email_reminders_enabled"
+        )
+        .neq("status", "deleted");
+
+      if (requestedIds.length > 0) {
+        profileQuery = profileQuery.in("id", requestedIds.slice(0, 250));
+      } else if (filterCohortId !== null) {
+        profileQuery = profileQuery.eq("cohort_id", filterCohortId);
+      }
+
+      const [{ data: profilesData, error: pErr }, { data: orgLinks }, { data: tracks }] =
+        await Promise.all([
+          profileQuery,
+          admin.from("user_organizations").select("user_id"),
+          admin.from("tracks").select("id, name"),
+        ]);
+
+      if (pErr) return json({ error: pErr.message }, 500);
+
+      const usersWithOrg = new Set(
+        ((orgLinks ?? []) as Array<{ user_id: string }>).map((r) => r.user_id)
+      );
+      const unspecifiedTrackIds = new Set(
+        ((tracks ?? []) as Array<{ id: string; name: string }>)
+          .filter((t) => t.name.trim().toLowerCase() === "not specified")
+          .map((t) => t.id)
+      );
+
+      type IncompleteTarget = {
+        id: string;
+        firstName: string;
+        email: string;
+        emailRemindersEnabled: boolean;
+        missing: string[];
+      };
+
+      const targets: IncompleteTarget[] = [];
+      for (const p of (profilesData ?? []) as Array<{
+        id: string;
+        first_name: string | null;
+        last_name: string | null;
+        email: string | null;
+        bio: string | null;
+        country_id: string | null;
+        state_id: string | null;
+        district_id: string | null;
+        sector_id: string | null;
+        track_id: string | null;
+        email_reminders_enabled: boolean;
+      }>) {
+        if (search) {
+          const hay = `${p.first_name ?? ""} ${p.last_name ?? ""} ${p.email ?? ""}`.toLowerCase();
+          if (!hay.includes(search)) continue;
+        }
+        const hasBio = Boolean(p.bio && p.bio.trim().length > 0);
+        const hasOrg = usersWithOrg.has(p.id);
+        const hasLocation = Boolean(
+          p.country_id &&
+            ((p.country_id === "RW" && p.district_id && p.sector_id) ||
+              (p.country_id !== "RW" && p.state_id))
+        );
+        const hasTrack = Boolean(p.track_id && !unspecifiedTrackIds.has(p.track_id));
+
+        const missing: string[] = [];
+        if (!hasBio) missing.push("Biography");
+        if (!hasOrg) missing.push("Linked organization");
+        if (!hasLocation) missing.push("Location details");
+        if (!hasTrack) missing.push("Leadership track");
+        if (missing.length === 0) continue;
+
+        if (missingField === "bio" && hasBio) continue;
+        if (missingField === "organization" && hasOrg) continue;
+        if (missingField === "location" && hasLocation) continue;
+        if (missingField === "track" && hasTrack) continue;
+
+        targets.push({
+          id: p.id,
+          firstName: (p.first_name ?? "there").trim() || "there",
+          email: (p.email ?? "").trim(),
+          emailRemindersEnabled: p.email_reminders_enabled !== false,
+          missing,
+        });
+      }
+
+      if (targets.length === 0) {
+        return json({ error: "No incomplete alumni match the selected filter." }, 400);
+      }
+
+      const recentlyNudgedIds = new Set<string>();
+      if (!force) {
+        const cutoff = new Date(Date.now() - 24 * 60 * 60 * 1000).toISOString();
+        const { data: recentNotifs } = await admin
+          .from("notifications")
+          .select("receiver_id")
+          .in(
+            "receiver_id",
+            targets.map((t) => t.id)
+          )
+          .like("title", "NUDGE:%")
+          .gte("created_at", cutoff);
+        for (const row of (recentNotifs ?? []) as Array<{ receiver_id: string }>) {
+          recentlyNudgedIds.add(row.receiver_id);
+        }
+      }
+
+      const actionable = targets.filter((t) => !recentlyNudgedIds.has(t.id));
+      const skippedRecentlyNudged = targets.length - actionable.length;
+
+      if (actionable.length === 0) {
+        return json({
+          nudged: 0,
+          skippedRecentlyNudged,
+          emailsQueued: 0,
+          emailsSkippedOptOut: 0,
+          dispatch: null,
+        });
+      }
+
+      let emailsQueued = 0;
+      let emailsSkippedOptOut = 0;
+      const nowIso = new Date().toISOString();
+
+      for (const t of actionable) {
+        const missingList = t.missing.join(", ");
+        const bodyText = `Hi ${t.firstName}, please complete your YALI AMS profile by adding your missing details: ${missingList}. Up-to-date profiles help fellow alumni discover and collaborate with you.`;
+
+        const { data: notifRow } = await admin
+          .from("notifications")
+          .insert({
+            receiver_id: t.id,
+            title: "NUDGE: Complete your YALI AMS profile",
+            message: bodyText,
+            link: "confirm+organizations+login",
+          } as never)
+          .select("id")
+          .maybeSingle();
+
+        const validEmail = Boolean(t.email && isEmail(t.email));
+        const shouldQueue = validEmail && t.emailRemindersEnabled;
+        if (shouldQueue) emailsQueued++;
+        else emailsSkippedOptOut++;
+
+        await admin.from("email_queue").insert({
+          recipient_id: t.id,
+          recipient_email: t.email || "unknown@invalid.local",
+          recipient_name: t.firstName,
+          category: "profile_nudge",
+          template_usage: "update",
+          subject: "Action needed: Complete your YALI AMS profile",
+          body: bodyText,
+          link: "confirm+organizations+login",
+          notification_id: (notifRow as { id?: string } | null)?.id ?? null,
+          status: shouldQueue ? "pending" : "skipped",
+          last_error: !validEmail
+            ? "No valid email address on profile."
+            : !t.emailRemindersEnabled
+              ? "Recipient opted out of reminder emails."
+              : null,
+          scheduled_for: nowIso,
+        } as never);
+      }
+
+      const dispatch =
+        body.dispatchNow !== false && emailsQueued > 0 && resendConfigured()
+          ? await dispatchEmailQueue(admin, appUrl, { limit: Math.min(100, emailsQueued) })
+          : null;
+
+      return json({
+        nudged: actionable.length,
+        skippedRecentlyNudged,
+        emailsQueued,
+        emailsSkippedOptOut,
+        dispatch,
+      });
     }
 
     return json({ error: `Unknown action: ${String(action)}` }, 400);

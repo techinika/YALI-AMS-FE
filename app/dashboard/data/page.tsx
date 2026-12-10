@@ -1,12 +1,10 @@
+import { Suspense } from "react";
 import DataPage from "@/components/DashboardPages/DataPage";
-import React from "react";
 
-function page() {
+export default function Page() {
   return (
-    <div>
+    <Suspense fallback={null}>
       <DataPage />
-    </div>
+    </Suspense>
   );
 }
-
-export default page;
