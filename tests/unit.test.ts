@@ -24,6 +24,18 @@ import {
   formatProfileActivityEvent,
   type ProfileActivityEvent,
 } from "../lib/utils/activity-timeline.ts";
+import {
+  normalizeOrganizationRelation,
+  splitOrganizationsByRelation,
+} from "../lib/utils/organization-relation.ts";
+import {
+  getConversationTitle,
+  upsertDirectConversationCache,
+} from "../lib/utils/chat-title.ts";
+import {
+  getActiveRouteSegment,
+  normalizeRoutePath,
+} from "../lib/utils/navigation.ts";
 
 function installMockWindowStorage() {
   const store = new Map<string, string>();
@@ -258,5 +270,74 @@ describe("Profile activity timeline formatting & filtering", () => {
       filterProfileActivityEvents(sampleEvents, "organization").map((e) => e.id),
       ["evt-2", "evt-3"]
     );
+  });
+});
+
+describe("Organization relations, direct chat titles, and sidebar route matching", () => {
+  it("normalizes legacy relation strings and splits organizations into founded vs employed", () => {
+    assert.equal(normalizeOrganizationRelation("Founder"), "founded");
+    assert.equal(normalizeOrganizationRelation("FOUNDED"), "founded");
+    assert.equal(normalizeOrganizationRelation("Employee"), "employed");
+    assert.equal(normalizeOrganizationRelation("member"), "employed");
+
+    const split = splitOrganizationsByRelation([
+      { id: "1", relation: "Founder", organization: { id: "1", name: "Org A" } },
+      { id: "2", relation: "Employee", organization: { id: "2", name: "Org B" } },
+      { id: "3", relation_type: "employed", organization: { id: "3", name: "Org C" } },
+    ]);
+    assert.deepEqual(
+      split.founded.map((o) => o.name),
+      ["Org A"]
+    );
+    assert.deepEqual(
+      split.employed.map((o) => o.name),
+      ["Org B", "Org C"]
+    );
+  });
+
+  it("seeds direct chat cache and resolves peer name instead of falling back to Conversation", () => {
+    const peer = {
+      id: "user-2",
+      first_name: "Aline",
+      last_name: "Mukamana",
+      avatar_path: null,
+    };
+    const nextCache = upsertDirectConversationCache([], {
+      conversationId: "conv-123",
+      peer,
+    });
+    assert.equal(nextCache.length, 1);
+    assert.equal(getConversationTitle(nextCache[0]), "Aline Mukamana");
+    assert.equal(getConversationTitle(null, peer), "Aline Mukamana");
+  });
+
+  it("highlights only the most specific matching route segment for overlapping URLs", () => {
+    const segments = [
+      "/dashboard",
+      "/dashboard/profile",
+      "/dashboard/profile/update",
+      "/dashboard/chat",
+      "/dashboard/chat/groups",
+      "/dashboard/members",
+      "/dashboard/members/new",
+    ];
+    assert.equal(normalizeRoutePath("/dashboard/profile/update/"), "/dashboard/profile/update");
+    assert.equal(
+      getActiveRouteSegment("/dashboard/profile/update", segments),
+      "/dashboard/profile/update"
+    );
+    assert.equal(
+      getActiveRouteSegment("/dashboard/profile/update/", segments),
+      "/dashboard/profile/update"
+    );
+    assert.equal(
+      getActiveRouteSegment("/dashboard/profile", segments),
+      "/dashboard/profile"
+    );
+    assert.equal(
+      getActiveRouteSegment("/dashboard/chat/groups", segments),
+      "/dashboard/chat/groups"
+    );
+    assert.equal(getActiveRouteSegment("/dashboard", segments), "/dashboard");
   });
 });

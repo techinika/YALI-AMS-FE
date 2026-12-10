@@ -10,7 +10,8 @@ import { ExternalLink, MessageSquare, Search, Sparkles, UserPlus, Users, X } fro
 import { PageHeader } from "../parts/PageHeader";
 import { AutoSaveStatus } from "../parts/AutoSaveStatus";
 import { AVAILABLE_INTERESTS } from "@/helpers/data";
-import { getOrCreateDirectConversation } from "@/lib/data/chat";
+import { getOrCreateDirectConversation, type ConversationSummary } from "@/lib/data/chat";
+import { upsertDirectConversationCache } from "@/lib/utils/chat-title";
 import {
   listMatchmakingHistory,
   runMatchmaking,
@@ -127,9 +128,23 @@ export const InterestMatching = () => {
 
   const [pendingUserId, setPendingUserId] = useState<string | null>(null);
   const message = useMutation({
-    mutationFn: (userId: string) => getOrCreateDirectConversation(userId),
-    onMutate: (userId) => setPendingUserId(userId),
-    onSuccess: (conversationId) => router.push(`/dashboard/chat?rid=${conversationId}`),
+    mutationFn: async (targetUser: {
+      id: string;
+      first_name: string | null;
+      last_name: string | null;
+      avatar_path: string | null;
+    }) => {
+      const conversationId = await getOrCreateDirectConversation(targetUser.id);
+      return { conversationId, targetUser };
+    },
+    onMutate: (targetUser) => setPendingUserId(targetUser.id),
+    onSuccess: ({ conversationId, targetUser }) => {
+      qc.setQueryData<ConversationSummary[]>(["chat", "conversations"], (prev) =>
+        upsertDirectConversationCache(prev, { conversationId, peer: targetUser })
+      );
+      qc.invalidateQueries({ queryKey: ["chat", "conversations"] });
+      router.push(`/dashboard/chat?rid=${conversationId}`);
+    },
     onError: (error: Error) => toastError(error.message || "Could not open the chat."),
     onSettled: () => setPendingUserId(null),
   });
@@ -327,7 +342,7 @@ export const InterestMatching = () => {
                   </Link>
                   <button
                     type="button"
-                    onClick={() => message.mutate(entry.user.id)}
+                    onClick={() => message.mutate(entry.user)}
                     disabled={pendingUserId === entry.user.id}
                     className="inline-flex min-h-[44px] flex-1 items-center justify-center gap-1.5 rounded-lg border border-primary px-3 py-2 text-xs font-semibold text-primary transition hover:bg-primary hover:text-primary-foreground disabled:opacity-60"
                   >
@@ -428,7 +443,7 @@ export const InterestMatching = () => {
                         <li key={item.id}>
                           <button
                             type="button"
-                            onClick={() => item.profile && message.mutate(item.profile.id)}
+                            onClick={() => item.profile && message.mutate(item.profile)}
                             disabled={!item.profile || pendingUserId === item.profile.id}
                             className="inline-flex min-h-[38px] items-center gap-2 rounded-lg border border-border bg-background px-3 py-1.5 text-xs font-medium text-foreground transition hover:bg-accent disabled:opacity-60"
                           >

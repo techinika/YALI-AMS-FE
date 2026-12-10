@@ -301,6 +301,50 @@ await check("members see automatic profile and organization changes in their tim
   if (!actions.includes("organization_removed")) throw new Error(`missing organization_removed: ${JSON.stringify(actions)}`);
 });
 
+await check("members can view another member's linked organizations but cannot modify them", async () => {
+  let sharedOrgId;
+  await asUser(bob, async (tx) => {
+    const orgRes = await tx.query(
+      "insert into public.organizations (name, added_by) values ($1, $2) returning id",
+      ["Rwanda Innovation Hub", bob],
+    );
+    sharedOrgId = orgRes.rows[0].id;
+    await tx.query(
+      "insert into public.user_organizations (user_id, organization_id, relation, position) values ($1, $2, $3, $4)",
+      [bob, sharedOrgId, "employed", "Engineer"],
+    );
+  });
+
+  const readable = await asUser(carol, (tx) =>
+    tx.query("select relation, position from public.user_organizations where user_id = $1 and organization_id = $2", [bob, sharedOrgId]),
+  );
+  if (readable.rows.length !== 1 || readable.rows[0].relation !== "employed") {
+    throw new Error(`expected carol to read bob's organization link, got: ${JSON.stringify(readable.rows)}`);
+  }
+
+  let writeBlocked = false;
+  try {
+    await asUser(carol, (tx) =>
+      tx.query(
+        "insert into public.user_organizations (user_id, organization_id, relation) values ($1, $2, $3)",
+        [bob, sharedOrgId, "founded"],
+      ),
+    );
+  } catch {
+    writeBlocked = true;
+  }
+  if (!writeBlocked) throw new Error("non-owner carol was allowed to insert user_organizations for bob");
+});
+
+await check("direct conversation overview resolves the peer profile name for both users", async () => {
+  const { rows } = await asUser(bob, (tx) =>
+    tx.query("select id, type, peer from public.list_my_conversations() where id = $1", [directConversation]),
+  );
+  if (rows.length !== 1 || rows[0].peer?.id !== alice || rows[0].peer?.first_name !== "Alice") {
+    throw new Error(`expected Alice as direct conversation peer, got: ${JSON.stringify(rows)}`);
+  }
+});
+
 console.log(`\n${passed} checks passed, ${failures} failure(s)`);
 await db.close();
 if (failures > 0) process.exitCode = 1;

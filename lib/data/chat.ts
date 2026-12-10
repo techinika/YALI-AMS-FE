@@ -160,6 +160,31 @@ export async function getOrCreateDirectConversation(otherUserId: string) {
   return data as string;
 }
 
+export async function getDirectConversationPeer(
+  conversationId: string,
+  currentUserId?: string | null
+): Promise<SenderProfile | null> {
+  if (!conversationId) return null;
+  const supabase = getSupabaseBrowserClient();
+  let viewerId = currentUserId ?? null;
+  if (!viewerId) {
+    const { data: auth } = await supabase.auth.getUser();
+    viewerId = auth.user?.id ?? null;
+  }
+  const { data, error } = await supabase
+    .from("conversation_members")
+    .select(
+      "user_id, profile:profiles!conversation_members_user_id_fkey(id, first_name, last_name, avatar_path)"
+    )
+    .eq("conversation_id", conversationId);
+  if (error || !data) return null;
+  const rows = data as unknown as Array<{ user_id: string; profile: SenderProfile | null }>;
+  const match = rows.find((row) => row.user_id !== viewerId && row.profile);
+  const peer = match?.profile ?? null;
+  if (peer?.id) senderProfileCache.set(peer.id, peer);
+  return peer;
+}
+
 export async function createGroupConversation(input: {
   name: string;
   description?: string | null;

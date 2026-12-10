@@ -5,15 +5,20 @@ import DisplayField from "../../ui/DisplayField";
 import { useState } from "react";
 import OrganizationLinkModal from "../models/OrganizationLinkModal";
 import { useCurrentUser } from "@/lib/data/use-current-user";
+import type { NormalizedOrgRelation } from "@/lib/utils/organization-relation";
 
 export const NoOrg = ({
   organizations,
   targetId,
   organizationsLoading = false,
+  defaultRelation = "founded",
+  onLinked,
 }: {
   organizations: any[];
   targetId: string;
   organizationsLoading?: boolean;
+  defaultRelation?: NormalizedOrgRelation;
+  onLinked?: (result: { organizationId: string; relation: NormalizedOrgRelation }) => void | Promise<void>;
 }) => {
   const { user, role } = useCurrentUser();
   const [orgLinkModalOpen, setOrgLinkModalOpen] = useState(false);
@@ -28,6 +33,8 @@ export const NoOrg = ({
           organizations={organizations ?? []}
           userId={targetId}
           isLoading={organizationsLoading}
+          defaultRelation={defaultRelation}
+          onSuccess={onLinked}
         />
       )}
       <Building2 className="w-10 h-10 text-muted-foreground mb-3" aria-hidden="true" />
@@ -58,17 +65,29 @@ export const ShowOrganizationOnProfile = ({
   targetId,
   allOrganizations,
   allOrganizationsLoading = false,
+  defaultRelation = "founded",
+  onLinked,
 }: {
   orgs: any[];
   targetId: string;
   allOrganizations: any[];
   allOrganizationsLoading?: boolean;
+  defaultRelation?: NormalizedOrgRelation;
+  onLinked?: (result: { organizationId: string; relation: NormalizedOrgRelation }) => void | Promise<void>;
 }) => {
   const { user } = useCurrentUser();
   const isSelf = targetId === user?.id;
 
   if (orgs.length === 0) {
-    return <NoOrg organizations={allOrganizations} targetId={targetId} organizationsLoading={allOrganizationsLoading} />;
+    return (
+      <NoOrg
+        organizations={allOrganizations}
+        targetId={targetId}
+        organizationsLoading={allOrganizationsLoading}
+        defaultRelation={defaultRelation}
+        onLinked={onLinked}
+      />
+    );
   }
 
   return (

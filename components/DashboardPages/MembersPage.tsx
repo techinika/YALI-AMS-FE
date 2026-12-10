@@ -14,7 +14,8 @@ import { useRouter } from "next/navigation";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { listProfiles, profileToMember } from "@/lib/data/profiles";
 import { deleteMember, exportMembers, reinviteMember } from "@/lib/data/members-admin";
-import { getOrCreateDirectConversation } from "@/lib/data/chat";
+import { getOrCreateDirectConversation, type ConversationSummary } from "@/lib/data/chat";
+import { upsertDirectConversationCache } from "@/lib/utils/chat-title";
 import { listCohorts, listCountries, listTracks } from "@/lib/data/reference";
 import { parseDirectorySearch } from "@/lib/data/matchmaking";
 import { useCurrentUser } from "@/lib/data/use-current-user";
@@ -273,12 +274,27 @@ const MembersPage = () => {
     async (id: string) => {
       try {
         const conversationId = await getOrCreateDirectConversation(id);
+        const target = members.find((m) => m.id === id);
+        if (target) {
+          qc.setQueryData<ConversationSummary[]>(["chat", "conversations"], (prev) =>
+            upsertDirectConversationCache(prev, {
+              conversationId,
+              peer: {
+                id: target.id,
+                first_name: target.firstName ?? null,
+                last_name: target.lastName ?? null,
+                avatar_path: target.profileImage?.link ?? null,
+              },
+            })
+          );
+        }
+        qc.invalidateQueries({ queryKey: ["chat", "conversations"] });
         router.push(`/dashboard/chat?rid=${conversationId}`);
       } catch (error) {
         toastError(error instanceof Error ? error.message : "Could not open the chat.");
       }
     },
-    [router]
+    [members, qc, router]
   );
 
   const handleDelete = async () => {

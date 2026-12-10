@@ -21,6 +21,7 @@ import { AutoSaveStatus } from "../parts/AutoSaveStatus";
 import { useCurrentUser } from "@/lib/data/use-current-user";
 import { readStoredDraft, useFormAutoSave } from "@/lib/hooks/use-form-autosave";
 import {
+  getDirectConversationPeer,
   getOrCreateDirectConversation,
   listConversationMessages,
   listMyConversations,
@@ -32,6 +33,11 @@ import {
 } from "@/lib/data/chat";
 import { getMyProfile, listProfiles } from "@/lib/data/profiles";
 import { loadChatLastReadMap, saveChatLastRead } from "@/lib/utils/chat-read";
+import {
+  formatMemberName,
+  getConversationTitle,
+  upsertDirectConversationCache,
+} from "@/lib/utils/chat-title";
 import { toastError } from "@/lib/toast";
 
 dayjs.extend(relativeTime);
@@ -43,16 +49,8 @@ type ProfileLite = {
   avatar_path: string | null;
 };
 
-function fullName(profile?: ProfileLite | null) {
-  if (!profile) return "Unknown member";
-  return [profile.first_name, profile.last_name].filter(Boolean).join(" ") || "Unknown member";
-}
-
-function conversationTitle(conversation: ConversationSummary) {
-  if (conversation.type === "community") return "Community chat";
-  if (conversation.peer) return fullName(conversation.peer);
-  return conversation.name || "Conversation";
-}
+const fullName = formatMemberName;
+const conversationTitle = getConversationTitle;
 
 function Avatar({ name, src }: { name: string; src?: string | null }) {
   const [imgFailed, setImgFailed] = useState(false);
@@ -154,11 +152,28 @@ export default function IndividualChatPage() {
     },
   });
 
+  const [pendingPeers, setPendingPeers] = useState<Record<string, ProfileLite>>({});
   const community = conversations.find((c) => c.type === "community") ?? null;
   const activeConversation: ConversationSummary | null =
     currentId === "all"
       ? community
       : conversations.find((c) => c.id === currentId) ?? null;
+
+  const { data: fallbackPeer = null, isLoading: loadingFallbackPeer } = useQuery({
+    queryKey: ["chat", "direct-peer", currentId, user?.id],
+    enabled: Boolean(
+      currentId &&
+        currentId !== "all" &&
+        user?.id &&
+        !pendingPeers[currentId] &&
+        (!activeConversation || (activeConversation.type === "private" && !activeConversation.peer))
+    ),
+    queryFn: () => getDirectConversationPeer(currentId, user?.id),
+  });
+
+  const activePeer =
+    activeConversation?.peer ??
+    (currentId !== "all" ? pendingPeers[currentId] ?? fallbackPeer : null);
 
   const mobileViewRef = useRef(mobileView);
   useEffect(() => {
@@ -383,14 +398,19 @@ export default function IndividualChatPage() {
   }, [activeConversation?.id, displayedMessages, isServerSearch, messageSearch]);
 
   const startDirectChat = useCallback(
-    async (otherUserId: string) => {
+    async (member: ProfileLite) => {
       try {
-        const conversationId = await getOrCreateDirectConversation(otherUserId);
+        const conversationId = await getOrCreateDirectConversation(member.id);
+        setPendingPeers((prev) => ({ ...prev, [conversationId]: member }));
+        qc.setQueryData<ConversationSummary[]>(["chat", "conversations"], (prev) =>
+          upsertDirectConversationCache(prev, { conversationId, peer: member })
+        );
         setUserSearch("");
         setCurrentId(conversationId);
         setMobileView("thread");
         router.push(`${pathname}?rid=${conversationId}`);
         await qc.invalidateQueries({ queryKey: ["chat", "conversations"] });
+        await qc.refetchQueries({ queryKey: ["chat", "conversations"], type: "active" });
       } catch (error) {
         toastError(error instanceof Error ? error.message : "Could not start the chat.");
       }
@@ -405,11 +425,16 @@ export default function IndividualChatPage() {
     send.mutate(body);
   };
 
-  const title = activeConversation
-    ? conversationTitle(activeConversation)
-    : currentId === "all"
+  const title =
+    currentId === "all"
       ? "Community chat"
-      : "Conversation";
+      : activeConversation
+        ? conversationTitle(activeConversation, activePeer)
+        : activePeer
+          ? fullName(activePeer)
+          : loadingConversations || loadingFallbackPeer
+            ? "Loading conversation..."
+            : "Conversation";
   const subtitle =
     currentId === "all" || activeConversation?.type === "community"
       ? `${activeConversation?.member_count ?? 0} members`
@@ -475,7 +500,7 @@ export default function IndividualChatPage() {
                     <button
                       key={member.id}
                       type="button"
-                      onClick={() => startDirectChat(member.id)}
+                      onClick={() => startDirectChat(member)}
                       className="flex min-h-[48px] w-full items-center gap-3 px-3 py-2 text-left transition hover:bg-accent focus-visible:bg-accent focus-visible:outline-none"
                     >
                       <Avatar name={fullName(member)} src={member.avatar_path} />
@@ -497,7 +522,7 @@ export default function IndividualChatPage() {
               const active =
                 (currentId === conversation.id || (currentId === "all" && conversation.type === "community")) &&
                 (!isMobileList || (typeof window !== "undefined" && window.matchMedia("(min-width: 768px)").matches));
-              const label = conversationTitle(conversation);
+              const label = conversationTitle(conversation, pendingPeers[conversation.id]);
               const lastRead = lastReadMap[conversation.id];
               const isUnread =
                 !active &&

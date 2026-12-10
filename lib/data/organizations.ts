@@ -52,7 +52,7 @@ export async function getOrganizationById(id: string) {
 
 export async function listUserOrganizations(userId: string) {
   const supabase = getSupabaseBrowserClient();
-  const [res, sectorsRes] = await Promise.all([
+  const [res, sectorsRes, createdRes] = await Promise.all([
     supabase
       .from("user_organizations")
       .select(
@@ -68,6 +68,13 @@ export async function listUserOrganizations(userId: string) {
       .from("user_organization_working_sectors")
       .select("organization_id, working_sector:working_sectors(id, name)")
       .eq("user_id", userId),
+    // Fallback for any legacy/created organization where `added_by = userId`
+    // exists without a corresponding `user_organizations` row.
+    supabase
+      .from("organizations")
+      .select(ORG_SELECT)
+      .eq("added_by", userId)
+      .order("created_at", { ascending: false }),
   ]);
 
   const sectorLinks = (sectorsRes.data ?? []) as Array<{
@@ -82,23 +89,46 @@ export async function listUserOrganizations(userId: string) {
     sectorsByOrganization.set(link.organization_id, sectors);
   }
 
+  const seenOrgIds = new Set<string>();
   const data = (res.data ?? []).map((row: any) => {
     const org = mapOrganizationRow(row.organization);
+    const orgId = org?.id ?? row.organization_id;
+    if (orgId) seenOrgIds.add(orgId);
     const linkSectors = sectorsByOrganization.get(row.organization_id) ?? [];
     return {
       ...org,
       ...row,
-      id: org?.id ?? row.organization_id,
+      id: orgId,
       connectId: row.id,
       user: row.user_id,
       userId: row.user_id,
-      relation: row.relation,
+      relation: row.relation || "founded",
       position: row.position ?? "",
       workingSectors: linkSectors.length ? linkSectors : org?.workingSectors ?? [],
       organization: org,
     };
   });
-  return { ...res, data, error: res.error ?? sectorsRes.error ?? null };
+
+  for (const created of createdRes.data ?? []) {
+    const org = mapOrganizationRow(created);
+    if (!org?.id || seenOrgIds.has(org.id)) continue;
+    seenOrgIds.add(org.id);
+    const linkSectors = sectorsByOrganization.get(org.id) ?? [];
+    data.push({
+      ...org,
+      id: org.id,
+      organization_id: org.id,
+      connectId: undefined,
+      user: userId,
+      userId,
+      relation: "founded",
+      position: "",
+      workingSectors: linkSectors.length ? linkSectors : org.workingSectors ?? [],
+      organization: org,
+    });
+  }
+
+  return { ...res, data, error: res.error ?? null };
 }
 
 export async function createOrganization(input: OrganizationInput & { addedById?: string | null }) {

@@ -27,6 +27,7 @@ import {
   listTracks,
 } from "@/lib/data/reference";
 import { listOrganizations, listUserOrganizations } from "@/lib/data/organizations";
+import { splitOrganizationsByRelation } from "@/lib/utils/organization-relation";
 import { fileToAvatar, updateMember } from "@/lib/data/members-admin";
 import { generateProfileBio } from "@/lib/data/matchmaking";
 import { toastError, toastSuccess } from "@/lib/toast";
@@ -151,7 +152,12 @@ export default function UpdateProfilePage() {
     queryFn: async () => (await listSectorsByDistrict(values.districtId)).data ?? [],
   });
 
-  const { data: userOrganizations = [] } = useQuery({
+  const {
+    data: userOrganizations = [],
+    isLoading: userOrgsLoading,
+    isError: userOrgsError,
+    refetch: refetchUserOrgs,
+  } = useQuery({
     queryKey: ["user-organizations", targetId],
     enabled: Boolean(targetId),
     queryFn: async () => {
@@ -210,8 +216,10 @@ export default function UpdateProfilePage() {
     setHydratedTargetId(targetId);
   }, [profile, targetId, hydratedTargetId, draftStorageKey, baselineValues, markRestored]);
 
-  const founded = userOrganizations.filter((org) => org.relation === "founded" || org.relation_type === "founded");
-  const employed = userOrganizations.filter((org) => org.relation === "employed" || org.relation_type === "employed");
+  const { founded, employed } = useMemo(
+    () => splitOrganizationsByRelation(userOrganizations),
+    [userOrganizations]
+  );
 
   const requiredProgress = useMemo(() => {
     const items: Array<{ label: string; filled: boolean }> = [
@@ -433,16 +441,34 @@ export default function UpdateProfilePage() {
       label: "Initiatives (founded)",
       statusText: String(founded.length),
       complete: false,
-      content: (
+      content: userOrgsLoading ? (
+        <div className="rounded-xl border border-border bg-muted/30 p-8 text-center text-sm text-muted-foreground">
+          Loading organizations...
+        </div>
+      ) : userOrgsError ? (
+        <div className="rounded-xl border border-red-200 bg-red-50 p-6 text-center text-sm text-red-700 space-y-3">
+          <p>Could not load organizations right now.</p>
+          <button
+            type="button"
+            onClick={() => refetchUserOrgs()}
+            className="inline-flex min-h-[36px] items-center rounded-lg border border-red-300 bg-white px-3 py-1.5 text-xs font-semibold text-red-700 hover:bg-red-50"
+          >
+            Try again
+          </button>
+        </div>
+      ) : (
         <ShowOrganizationToUpdate
           orgs={founded}
           userId={targetId}
-          refetch={() => {
-            qc.invalidateQueries({ queryKey: ["user-organizations", targetId] });
-            qc.invalidateQueries({ queryKey: ["profile-activity", targetId] });
+          refetch={async () => {
+            await qc.invalidateQueries({ queryKey: ["user-organizations", targetId] });
+            await qc.invalidateQueries({ queryKey: ["profile-activity", targetId] });
+            await qc.refetchQueries({ queryKey: ["user-organizations", targetId], type: "active" });
           }}
           organizations={organizations}
           organizationsLoading={orgsLoading}
+          defaultRelation="founded"
+          onLinked={({ relation }) => setActiveTab(relation === "employed" ? 2 : 1)}
         />
       ),
     },
@@ -450,16 +476,34 @@ export default function UpdateProfilePage() {
       label: "Employment",
       statusText: String(employed.length),
       complete: false,
-      content: (
+      content: userOrgsLoading ? (
+        <div className="rounded-xl border border-border bg-muted/30 p-8 text-center text-sm text-muted-foreground">
+          Loading organizations...
+        </div>
+      ) : userOrgsError ? (
+        <div className="rounded-xl border border-red-200 bg-red-50 p-6 text-center text-sm text-red-700 space-y-3">
+          <p>Could not load organizations right now.</p>
+          <button
+            type="button"
+            onClick={() => refetchUserOrgs()}
+            className="inline-flex min-h-[36px] items-center rounded-lg border border-red-300 bg-white px-3 py-1.5 text-xs font-semibold text-red-700 hover:bg-red-50"
+          >
+            Try again
+          </button>
+        </div>
+      ) : (
         <ShowOrganizationToUpdate
           orgs={employed}
           userId={targetId}
-          refetch={() => {
-            qc.invalidateQueries({ queryKey: ["user-organizations", targetId] });
-            qc.invalidateQueries({ queryKey: ["profile-activity", targetId] });
+          refetch={async () => {
+            await qc.invalidateQueries({ queryKey: ["user-organizations", targetId] });
+            await qc.invalidateQueries({ queryKey: ["profile-activity", targetId] });
+            await qc.refetchQueries({ queryKey: ["user-organizations", targetId], type: "active" });
           }}
           organizations={organizations}
           organizationsLoading={orgsLoading}
+          defaultRelation="employed"
+          onLinked={({ relation }) => setActiveTab(relation === "employed" ? 2 : 1)}
         />
       ),
     },

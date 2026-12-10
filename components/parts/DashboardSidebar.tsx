@@ -5,6 +5,7 @@ import Image from "next/image";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { NAVIGATION, type NavDivider, type NavHeader, type NavItem, type NavItemType } from "../Other/Sidebar";
+import { getActiveRouteSegment } from "@/lib/utils/navigation";
 import SidebarFooterAccount from "./SidebarFooter";
 
 type SidebarProps = {
@@ -13,19 +14,6 @@ type SidebarProps = {
   collapsed: boolean;
   onNavigate?: () => void;
 };
-
-function getActiveSegment(pathname: string, items: NavItemType[]): string | null {
-  let best: string | null = null;
-  for (const item of items) {
-    if (!("segment" in item)) continue;
-    const seg = item.segment;
-    const matches = pathname === seg || (seg !== "/dashboard" && pathname.startsWith(seg + "/"));
-    if (matches && (!best || seg.length > best.length)) {
-      best = seg;
-    }
-  }
-  return best;
-}
 
 const NavLink = ({
   item,
@@ -67,24 +55,27 @@ const NavLink = ({
 export default function Sidebar({ isAdmin, collapsed, onNavigate }: SidebarProps) {
   const pathname = usePathname();
   const items = NAVIGATION.filter((item) => !item.onlyAdmin || isAdmin);
-  const activeSegment = getActiveSegment(pathname, items);
+  const navSegments = items
+    .filter((item): item is NavItem => "segment" in item)
+    .map((item) => item.segment);
+  const activeSegment = getActiveRouteSegment(pathname, navSegments);
 
-  const renderItem = (item: NavItemType, index: number) => {
+  const renderItem = (item: NavItemType, key: string) => {
     if ((item as NavHeader).kind === "header") {
-      if (collapsed) return <div key={index} className="my-2 border-t border-sidebar-border" aria-hidden="true" />;
+      if (collapsed) return <div key={key} className="my-2 border-t border-sidebar-border" aria-hidden="true" />;
       return (
-        <h3 key={index} className="px-3 pt-4 pb-1 text-xs font-semibold uppercase tracking-wide text-muted-foreground">
+        <h3 key={key} className="px-3 pt-4 pb-1 text-xs font-semibold uppercase tracking-wide text-muted-foreground">
           {(item as NavHeader).title}
         </h3>
       );
     }
     if ((item as NavDivider).kind === "divider") {
-      return <hr key={index} className="my-2 border-sidebar-border" />;
+      return <hr key={key} className="my-2 border-sidebar-border" />;
     }
     const navItem = item as NavItem;
     return (
       <NavLink
-        key={index}
+        key={navItem.segment}
         item={navItem}
         active={navItem.segment === activeSegment}
         collapsed={collapsed}
@@ -101,9 +92,15 @@ export default function Sidebar({ isAdmin, collapsed, onNavigate }: SidebarProps
       </div>
       <nav aria-label="Primary" className="flex-1 overflow-y-auto p-3">
         <ul className="space-y-1">
-          {items.map((item, i) => (
-            <li key={i}>{renderItem(item, i)}</li>
-          ))}
+          {items.map((item, i) => {
+            const key =
+              "segment" in item
+                ? item.segment
+                : item.kind === "header"
+                  ? `header:${item.title}`
+                  : `divider:${i}`;
+            return <li key={key}>{renderItem(item, key)}</li>;
+          })}
         </ul>
       </nav>
       <SidebarFooterAccount mini={collapsed} />

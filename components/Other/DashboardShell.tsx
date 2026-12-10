@@ -17,6 +17,7 @@ import Sidebar from "../parts/DashboardSidebar";
 import NotificationBell from "./NotificationBell";
 import { RefDataPrefetcher } from "./RefDataPrefetcher";
 import { useCurrentUser } from "@/lib/data/use-current-user";
+import { getActiveRouteSegment } from "@/lib/utils/navigation";
 
 const COLLAPSE_KEY = "yali.sidebar.collapsed";
 
@@ -27,18 +28,6 @@ function getFocusable(container: HTMLElement | null): HTMLElement[] {
       'a[href], button:not([disabled]), textarea, input, select, [tabindex]:not([tabindex="-1"])'
     )
   ).filter((el) => !el.hasAttribute("disabled") && el.tabIndex !== -1);
-}
-
-function getActiveMobileTab(pathname: string, tabs: { href: string }[]): string | null {
-  let best: string | null = null;
-  for (const tab of tabs) {
-    const matches =
-      pathname === tab.href || (tab.href !== "/dashboard" && pathname.startsWith(tab.href + "/"));
-    if (matches && (!best || tab.href.length > best.length)) {
-      best = tab.href;
-    }
-  }
-  return best;
 }
 
 export default function DashboardShell({ children }: { children: React.ReactNode }) {
@@ -118,7 +107,10 @@ export default function DashboardShell({ children }: { children: React.ReactNode
     ...(isAdmin ? [{ href: "/dashboard/members", label: "Members", icon: Users }] : [{ href: "/dashboard/chat/groups", label: "Groups", icon: Users }]),
     { href: "/dashboard/profile", label: "Profile", icon: UserCircle },
   ];
-  const activeMobileHref = getActiveMobileTab(pathname, mobileTabs);
+  const activeMobileHref = getActiveRouteSegment(
+    pathname,
+    mobileTabs.map((tab) => tab.href)
+  );
 
   return (
     <div className="min-h-screen bg-background">

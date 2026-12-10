@@ -15,6 +15,7 @@ import ConfirmModal from "../parts/models/confirmModal";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { getProfileById, getMyProfile, profileToMember } from "@/lib/data/profiles";
 import { listOrganizations, listUserOrganizations } from "@/lib/data/organizations";
+import { splitOrganizationsByRelation } from "@/lib/utils/organization-relation";
 import { setMemberRole } from "@/lib/data/members-admin";
 import { useCurrentUser } from "@/lib/data/use-current-user";
 import { toastError, toastSuccess } from "@/lib/toast";
@@ -43,7 +44,12 @@ function ProfilePage() {
     },
   });
 
-  const { data: userOrgsRes } = useQuery({
+  const {
+    data: userOrgsRes,
+    isLoading: userOrgsLoading,
+    isError: userOrgsError,
+    refetch: refetchUserOrgs,
+  } = useQuery({
     queryKey: ["user-organizations", targetId],
     enabled: !!targetId,
     queryFn: async () => {
@@ -108,18 +114,48 @@ function ProfilePage() {
   const nextRoleLabel = nextRole === "admin" ? "administrator" : "regular member";
 
   const userOrgRows = (userOrgsRes ?? []) as any[];
-  const foundedOrganizations = userOrgRows
-    .filter((r) => r.relation_type === "founded" || r.relation === "founded")
-    .map((r) => ({ ...(r.organization || {}), ...r, relation: "founded" }));
-  const employedOrganizations = userOrgRows
-    .filter((r) => r.relation_type === "employed" || r.relation === "employed")
-    .map((r) => ({ ...(r.organization || {}), ...r, relation: "employed" }));
+  const { founded: foundedOrganizations, employed: employedOrganizations } =
+    splitOrganizationsByRelation(userOrgRows);
   const allOrganizations = (allOrgsRes ?? []) as any[];
+
+  const renderOrgTabContent = (orgs: any[], defaultRelation: "founded" | "employed") => {
+    if (userOrgsLoading) {
+      return (
+        <div className="rounded-xl border border-border bg-muted/30 p-8 text-center text-sm text-muted-foreground">
+          Loading organizations...
+        </div>
+      );
+    }
+    if (userOrgsError) {
+      return (
+        <div className="rounded-xl border border-red-200 bg-red-50 p-6 text-center text-sm text-red-700 space-y-3">
+          <p>Could not load organizations right now.</p>
+          <button
+            type="button"
+            onClick={() => refetchUserOrgs()}
+            className="inline-flex min-h-[36px] items-center rounded-lg border border-red-300 bg-white px-3 py-1.5 text-xs font-semibold text-red-700 hover:bg-red-50"
+          >
+            Try again
+          </button>
+        </div>
+      );
+    }
+    return (
+      <ShowOrganizationOnProfile
+        orgs={orgs}
+        targetId={targetId}
+        allOrganizations={allOrganizations}
+        allOrganizationsLoading={allOrgsLoading}
+        defaultRelation={defaultRelation}
+        onLinked={({ relation }) => setActiveTab(relation === "employed" ? 2 : 1)}
+      />
+    );
+  };
 
   const tabs = [
     { label: "Personal Details", content: <Personal user={user} /> },
-    { label: "Initiative / Organization", content: <ShowOrganizationOnProfile orgs={foundedOrganizations} targetId={targetId} allOrganizations={allOrganizations} allOrganizationsLoading={allOrgsLoading} /> },
-    { label: "Employment History", content: <ShowOrganizationOnProfile orgs={employedOrganizations} targetId={targetId} allOrganizations={allOrganizations} allOrganizationsLoading={allOrgsLoading} /> },
+    { label: "Initiative / Organization", content: renderOrgTabContent(foundedOrganizations, "founded") },
+    { label: "Employment History", content: renderOrgTabContent(employedOrganizations, "employed") },
   ];
 
   const fullName = `${user?.firstName || ""} ${user?.middleName || ""} ${user?.lastName || ""}`.trim();

@@ -9,6 +9,7 @@ import { createPortal } from "react-dom";
 import { X } from "lucide-react";
 import LinkOrganization from "../update/LinkOrganization";
 import { associateUserToOrganization } from "@/lib/data/organizations";
+import { normalizeOrganizationRelation, type NormalizedOrgRelation } from "@/lib/utils/organization-relation";
 import { useQueryClient } from "@tanstack/react-query";
 import { readStoredDraft, useFormAutoSave } from "@/lib/hooks/use-form-autosave";
 import { useModalAccessibility } from "@/lib/hooks/use-modal-a11y";
@@ -16,6 +17,7 @@ import { useModalAccessibility } from "@/lib/hooks/use-modal-a11y";
 type Organization = {
   id: string;
   name: string;
+  [key: string]: any;
 };
 
 interface OrganizationLinkModalProps {
@@ -23,23 +25,29 @@ interface OrganizationLinkModalProps {
   organizations?: Organization[];
   userId: string;
   isLoading?: boolean;
+  defaultRelation?: NormalizedOrgRelation;
+  onSuccess?: (result: { organizationId: string; relation: NormalizedOrgRelation }) => void | Promise<void>;
 }
-
-const emptyLinkForm = {
-  orgId: "",
-  relation: "",
-  position: "",
-};
 
 export default function OrganizationLinkModal({
   closeModal,
   organizations = [],
   userId,
   isLoading = false,
+  defaultRelation = "founded",
+  onSuccess,
 }: OrganizationLinkModalProps) {
   const router = useRouter();
   const queryClient = useQueryClient();
-  const [formData, setFormData] = useState(emptyLinkForm);
+  const baselineForm = React.useMemo(
+    () => ({
+      orgId: "",
+      relation: defaultRelation,
+      position: "",
+    }),
+    [defaultRelation]
+  );
+  const [formData, setFormData] = useState(baselineForm);
   const [saving, setSaving] = useState(false);
   const [query, setQuery] = useState("");
   const [hydrated, setHydrated] = useState(false);
@@ -51,20 +59,26 @@ export default function OrganizationLinkModal({
   const { lastSavedAt, hasDraft, restoredFromDraft, markRestored, clearDraft } = useFormAutoSave({
     storageKey: draftKey,
     values: formData,
-    baseline: emptyLinkForm,
+    baseline: baselineForm,
     enabled: Boolean(draftKey) && hydrated,
-    hasContent: (v) => Boolean(v.orgId || v.relation || v.position.trim()),
+    hasContent: (v) => Boolean(v.orgId || v.position.trim()),
   });
 
   useEffect(() => {
     if (!draftKey) return;
-    const stored = readStoredDraft<Partial<typeof emptyLinkForm>>(draftKey);
-    if (stored?.data && (stored.data.orgId || stored.data.relation || stored.data.position?.trim())) {
-      setFormData({ ...emptyLinkForm, ...stored.data });
+    const stored = readStoredDraft<Partial<typeof baselineForm>>(draftKey);
+    if (stored?.data && (stored.data.orgId || stored.data.position?.trim())) {
+      setFormData({
+        ...baselineForm,
+        ...stored.data,
+        relation: normalizeOrganizationRelation(stored.data.relation || defaultRelation),
+      });
       markRestored(true);
+    } else {
+      setFormData(baselineForm);
     }
     setHydrated(true);
-  }, [draftKey, markRestored]);
+  }, [draftKey, baselineForm, defaultRelation, markRestored]);
 
   const filtered = React.useMemo(() => {
     return organizations.filter((org) =>
@@ -79,19 +93,55 @@ export default function OrganizationLinkModal({
     }
     setSaving(true);
     try {
-      const { error } = await associateUserToOrganization({
+      const resolvedRelation = normalizeOrganizationRelation(
+        formData.relation || defaultRelation
+      );
+      const { data: linkedRow, error } = await associateUserToOrganization({
         organizationId: formData.orgId,
         userId,
-        relation: formData.relation || "founded",
-        position: formData.position || null,
+        relation: resolvedRelation,
+        position: formData.position.trim() || null,
       });
       if (error) throw error;
 
+      const selectedOrg = organizations.find(
+        (org) => String(org.id) === String(formData.orgId)
+      );
+      if (selectedOrg) {
+        queryClient.setQueryData<any[]>(["user-organizations", userId], (prev) => {
+          const list = Array.isArray(prev) ? prev : [];
+          const nextItem = {
+            ...selectedOrg,
+            id: selectedOrg.id,
+            organization_id: selectedOrg.id,
+            connectId: linkedRow?.id,
+            user: userId,
+            userId,
+            relation: resolvedRelation,
+            position: formData.position.trim(),
+            organization: selectedOrg,
+          };
+          const withoutDup = list.filter(
+            (item) => String(item?.id ?? item?.organization_id) !== String(selectedOrg.id)
+          );
+          return [nextItem, ...withoutDup];
+        });
+      }
+
       clearDraft();
       toastSuccess("Organization linked successfully!");
-      await queryClient.invalidateQueries({ queryKey: ["user-organizations", userId] });
-      await queryClient.invalidateQueries({ queryKey: ["organizations"] });
-      await queryClient.invalidateQueries({ queryKey: ["profile-activity", userId] });
+      await Promise.all([
+        queryClient.invalidateQueries({ queryKey: ["user-organizations", userId] }),
+        queryClient.invalidateQueries({ queryKey: ["organizations"] }),
+        queryClient.invalidateQueries({ queryKey: ["profile-activity", userId] }),
+      ]);
+      await queryClient.refetchQueries({
+        queryKey: ["user-organizations", userId],
+        type: "active",
+      });
+      if (onSuccess) {
+        await onSuccess({ organizationId: formData.orgId, relation: resolvedRelation });
+      }
       router.refresh();
       closeModal();
     } catch {
@@ -145,7 +195,7 @@ export default function OrganizationLinkModal({
             compact
             onDiscard={() => {
               clearDraft();
-              setFormData(emptyLinkForm);
+              setFormData(baselineForm);
             }}
           />
           <div className="border border-border rounded-xl bg-muted/30">

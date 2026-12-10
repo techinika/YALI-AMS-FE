@@ -22,6 +22,7 @@ import {
   setUserOrganizationWorkingSectors,
   updateOrganization,
 } from "@/lib/data/organizations";
+import { normalizeOrganizationRelation } from "@/lib/utils/organization-relation";
 import {
   listCountries,
   listDistricts,
@@ -124,7 +125,7 @@ function formValuesFromOrg(org: any): OrgFormData {
     districtId: org?.district?.id ?? org?.districtId ?? "",
     sectorId: org?.sector?.id ?? org?.sectorId ?? "",
     stateId: org?.state?.id ?? org?.stateId ?? "",
-    relation: org?.relation ?? "founded",
+    relation: normalizeOrganizationRelation(org?.relation),
     position: org?.position ?? "",
     workingSectors: (org?.workingSectors ?? []).map((ws: any) => ws.id),
   };
@@ -185,7 +186,12 @@ function OrganizationsPage() {
       return data ?? [];
     },
   });
-  const { data: orgData } = useQuery({
+  const {
+    data: orgData,
+    isLoading: orgLoading,
+    isError: orgError,
+    refetch: refetchUserOrgs,
+  } = useQuery({
     queryKey: ["user-organizations", userId],
     enabled: !!userId,
     queryFn: async () => {
@@ -321,9 +327,15 @@ function OrganizationsPage() {
       setEditMode(false);
       setSelectedOrgId(null);
       setMobileFormOpen(false);
-      await queryClient.invalidateQueries({ queryKey: ["user-organizations", userId] });
-      await queryClient.invalidateQueries({ queryKey: ["organizations"] });
-      await queryClient.invalidateQueries({ queryKey: ["profile-activity", userId] });
+      await Promise.all([
+        queryClient.invalidateQueries({ queryKey: ["user-organizations", userId] }),
+        queryClient.invalidateQueries({ queryKey: ["organizations"] }),
+        queryClient.invalidateQueries({ queryKey: ["profile-activity", userId] }),
+      ]);
+      await queryClient.refetchQueries({
+        queryKey: ["user-organizations", userId],
+        type: "active",
+      });
     },
     onError: (error: unknown) => {
       toastError(error instanceof Error ? error.message : "Failed to save organization. Please try again.");
@@ -562,7 +574,24 @@ function OrganizationsPage() {
           </div>
 
           <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-            {filteredOrgs.map((org: any, index: number) => (
+            {orgLoading && (
+              <div className="col-span-full py-12 text-center bg-card rounded-xl border border-border">
+                <p className="text-sm text-muted-foreground">Loading your organizations...</p>
+              </div>
+            )}
+            {orgError && !orgLoading && (
+              <div className="col-span-full py-10 px-6 text-center bg-red-50 rounded-xl border border-red-200 text-red-700 space-y-3">
+                <p className="text-sm">Could not load your organizations.</p>
+                <button
+                  type="button"
+                  onClick={() => refetchUserOrgs()}
+                  className="inline-flex min-h-[36px] items-center rounded-lg border border-red-300 bg-white px-3 py-1.5 text-xs font-semibold text-red-700 hover:bg-red-50"
+                >
+                  Try again
+                </button>
+              </div>
+            )}
+            {!orgLoading && !orgError && filteredOrgs.map((org: any, index: number) => (
               <OrganizationCard
                 key={org?.connectId || org?.id || index}
                 org={org}
@@ -575,7 +604,7 @@ function OrganizationsPage() {
                 }}
               />
             ))}
-            {filteredOrgs.length === 0 && (
+            {!orgLoading && !orgError && filteredOrgs.length === 0 && (
               <div className="col-span-full py-12 text-center bg-card rounded-xl border border-dashed border-border">
                 <p className="text-sm text-muted-foreground">No organizations found.</p>
               </div>

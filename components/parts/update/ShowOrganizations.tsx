@@ -11,6 +11,7 @@ import OrganizationLinkModal from "../models/OrganizationLinkModal";
 import { removeUserOrganization } from "@/lib/data/organizations";
 import { useCurrentUser } from "@/lib/data/use-current-user";
 import { useQueryClient } from "@tanstack/react-query";
+import type { NormalizedOrgRelation } from "@/lib/utils/organization-relation";
 
 export const ShowOrganizationToUpdate = ({
   orgs,
@@ -18,12 +19,16 @@ export const ShowOrganizationToUpdate = ({
   refetch,
   organizations,
   organizationsLoading = false,
+  defaultRelation = "founded",
+  onLinked,
 }: {
   orgs: any[];
   userId: string;
   refetch: any;
   organizations: any[];
   organizationsLoading?: boolean;
+  defaultRelation?: NormalizedOrgRelation;
+  onLinked?: (result: { organizationId: string; relation: NormalizedOrgRelation }) => void | Promise<void>;
 }) => {
   const router = useRouter();
   const queryClient = useQueryClient();
@@ -39,6 +44,11 @@ export const ShowOrganizationToUpdate = ({
   const [deleteLoading, setDeleteLoading] = useState(false);
   const [deleteOpen, setDeleteOpen] = useState(false);
   const [orgLinkModalOpen, setOrgLinkModalOpen] = useState(false);
+
+  const handleLinked = async (result: { organizationId: string; relation: NormalizedOrgRelation }) => {
+    if (typeof refetch === "function") await refetch();
+    if (onLinked) await onLinked(result);
+  };
 
   const handleRemoveOrganization = async () => {
     setDeleteLoading(true);
@@ -67,7 +77,15 @@ export const ShowOrganizationToUpdate = ({
   };
 
   if (orgs.length === 0) {
-    return <NoOrg organizations={organizations} targetId={userId} organizationsLoading={organizationsLoading} />;
+    return (
+      <NoOrg
+        organizations={organizations}
+        targetId={userId}
+        organizationsLoading={organizationsLoading}
+        defaultRelation={defaultRelation}
+        onLinked={handleLinked}
+      />
+    );
   }
 
   return (
@@ -89,6 +107,8 @@ export const ShowOrganizationToUpdate = ({
           organizations={organizations ?? []}
           userId={userId}
           isLoading={organizationsLoading}
+          defaultRelation={defaultRelation}
+          onSuccess={handleLinked}
         />
       )}
 
