@@ -11,6 +11,7 @@ import {
   MessageCircle,
   MessageSquare,
   Plus,
+  RefreshCw,
   Search,
   Send,
   UserPlus,
@@ -93,7 +94,12 @@ export const GroupChatsPage = () => {
     },
   });
 
-  const { data: conversations = [], isLoading } = useQuery({
+  const {
+    data: conversations = [],
+    isLoading,
+    isError: conversationsError,
+    refetch: refetchConversations,
+  } = useQuery({
     queryKey: ["chat", "conversations"],
     queryFn: listMyConversations,
   });
@@ -125,7 +131,12 @@ export const GroupChatsPage = () => {
   const [hasOlderMap, setHasOlderMap] = useState<Record<string, boolean>>({});
   const [loadingOlder, setLoadingOlder] = useState(false);
 
-  const { data: messages = [], isLoading: loadingMessages } = useQuery({
+  const {
+    data: messages = [],
+    isLoading: loadingMessages,
+    isError: messagesError,
+    refetch: refetchMessages,
+  } = useQuery({
     queryKey: ["chat", "messages", activeId],
     enabled: Boolean(activeId),
     queryFn: async () => {
@@ -318,7 +329,10 @@ export const GroupChatsPage = () => {
   });
 
   const joinRequests = groupMembers.filter((m) => m.status === "admin_approval_pending");
-  const memberIds = new Set(groupMembers.map((m) => m.user_id));
+  const memberStatusMap = useMemo(
+    () => new Map(groupMembers.map((m) => [m.user_id, m.status])),
+    [groupMembers]
+  );
   const canChat = activeGroup?.my_status === "approved";
 
   const [hydratedGroupKey, setHydratedGroupKey] = useState<string | null>(null);
@@ -410,7 +424,20 @@ export const GroupChatsPage = () => {
 
           <ul className="flex-1 overflow-y-auto divide-y divide-border/60 p-1.5">
             {isLoading && <li className="p-4 text-center text-sm text-muted-foreground">Loading groups...</li>}
-            {!isLoading && groups.length === 0 && (
+            {!isLoading && conversationsError && (
+              <li className="p-6 text-center space-y-3">
+                <p className="text-sm text-red-700">Could not load groups right now.</p>
+                <button
+                  type="button"
+                  onClick={() => refetchConversations()}
+                  className="inline-flex min-h-[36px] items-center gap-1.5 rounded-lg border border-border bg-card px-3 py-1.5 text-xs font-semibold text-foreground hover:bg-accent"
+                >
+                  <RefreshCw className="h-3.5 w-3.5" aria-hidden="true" />
+                  Retry
+                </button>
+              </li>
+            )}
+            {!isLoading && !conversationsError && groups.length === 0 && (
               <li className="p-6 text-center text-sm text-muted-foreground">No groups yet. Create one to get started.</li>
             )}
             {groups.map((group) => {
@@ -555,7 +582,20 @@ export const GroupChatsPage = () => {
                     <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" /> Loading messages...
                   </p>
                 )}
-                {!loadingMessages && messages.length === 0 && (
+                {!loadingMessages && messagesError && (
+                  <div className="flex h-full flex-col items-center justify-center gap-3 p-8 text-center">
+                    <p className="text-sm text-red-700">Could not load messages right now.</p>
+                    <button
+                      type="button"
+                      onClick={() => refetchMessages()}
+                      className="inline-flex min-h-[36px] items-center gap-1.5 rounded-lg border border-border bg-card px-3 py-1.5 text-xs font-semibold text-foreground hover:bg-accent"
+                    >
+                      <RefreshCw className="h-3.5 w-3.5" aria-hidden="true" />
+                      Retry
+                    </button>
+                  </div>
+                )}
+                {!loadingMessages && !messagesError && messages.length === 0 && (
                   <div className="flex h-full flex-col items-center justify-center gap-2.5 p-8 text-center text-muted-foreground">
                     <MessageSquare className="h-9 w-9 text-primary/40" aria-hidden="true" />
                     <p className="text-sm">{canChat ? "No messages yet. Start the conversation." : "You cannot post in this group yet."}</p>
@@ -747,20 +787,41 @@ export const GroupChatsPage = () => {
               />
             </div>
             <ul className="mt-2 max-h-56 space-y-2 overflow-y-auto">
-              {inviteCandidates.length === 0 && <li className="py-2 text-sm text-muted-foreground">No members found.</li>}
-              {inviteCandidates.map((member) => (
-                <li key={member.id} className="flex items-center justify-between gap-2 rounded-lg border border-border p-3">
-                  <span className="text-sm text-foreground truncate">{memberName(member as GroupMember["profile"])}</span>
-                  <button
-                    type="button"
-                    onClick={() => invite.mutate(member.id)}
-                    disabled={memberIds.has(member.id) || invite.isPending}
-                    className="min-h-[38px] shrink-0 rounded-lg border border-primary px-3 py-1.5 text-xs font-semibold text-primary transition hover:bg-primary hover:text-primary-foreground disabled:cursor-not-allowed disabled:opacity-50"
-                  >
-                    {memberIds.has(member.id) ? "Member" : "Invite"}
-                  </button>
-                </li>
-              ))}
+              {inviteCandidates.filter((m) => m.id !== user?.id).length === 0 && (
+                <li className="py-2 text-sm text-muted-foreground">No members found.</li>
+              )}
+              {inviteCandidates
+                .filter((member) => member.id !== user?.id)
+                .map((member) => {
+                  const status = memberStatusMap.get(member.id);
+                  const isBlocked =
+                    status === "approved" ||
+                    status === "member_joining_pending" ||
+                    status === "admin_approval_pending";
+                  const buttonLabel =
+                    status === "approved"
+                      ? "Member"
+                      : status === "member_joining_pending"
+                        ? "Invited"
+                        : status === "admin_approval_pending"
+                          ? "Pending"
+                          : status
+                            ? "Re-invite"
+                            : "Invite";
+                  return (
+                    <li key={member.id} className="flex items-center justify-between gap-2 rounded-lg border border-border p-3">
+                      <span className="text-sm text-foreground truncate">{memberName(member as GroupMember["profile"])}</span>
+                      <button
+                        type="button"
+                        onClick={() => invite.mutate(member.id)}
+                        disabled={isBlocked || invite.isPending}
+                        className="min-h-[38px] shrink-0 rounded-lg border border-primary px-3 py-1.5 text-xs font-semibold text-primary transition hover:bg-primary hover:text-primary-foreground disabled:cursor-not-allowed disabled:opacity-50"
+                      >
+                        {buttonLabel}
+                      </button>
+                    </li>
+                  );
+                })}
             </ul>
           </section>
         </Modal>

@@ -6,7 +6,7 @@ import dayjs from "dayjs";
 import Loading from "@/app/loading";
 import { Member } from "@/types/user";
 import { PageHeader } from "../parts/PageHeader";
-import { EditIcon } from "lucide-react";
+import { Download, EditIcon } from "lucide-react";
 import { useRouter, useSearchParams } from "next/navigation";
 import { RoleChip } from "../ui/role-chip";
 import { Personal } from "../parts/profile/ProfilePagePersonal";
@@ -18,6 +18,7 @@ import { listOrganizations, listUserOrganizations } from "@/lib/data/organizatio
 import { splitOrganizationsByRelation } from "@/lib/utils/organization-relation";
 import { setMemberRole } from "@/lib/data/members-admin";
 import { useCurrentUser } from "@/lib/data/use-current-user";
+import { useProfileCvExport } from "@/lib/hooks/use-profile-cv-export";
 import { toastError, toastSuccess } from "@/lib/toast";
 
 dayjs.extend(relativeTime);
@@ -31,6 +32,7 @@ function ProfilePage() {
   const [activeTab, setActiveTab] = useState(0);
   const [roleConfirmOpen, setRoleConfirmOpen] = useState(false);
   const [avatarStep, setAvatarStep] = useState<"primary" | "placeholder" | "initials">("primary");
+  const { exporting: exportingCv, downloadCv } = useProfileCvExport();
 
   const targetId = userId || authUser?.id || "";
 
@@ -159,7 +161,17 @@ function ProfilePage() {
   ];
 
   const fullName = `${user?.firstName || ""} ${user?.middleName || ""} ${user?.lastName || ""}`.trim();
-  const canEdit = isAdmin || !userId || userId === authUser?.id;
+  const isSelf = Boolean(authUser?.id && targetId === authUser.id);
+  const canEdit = isAdmin || !userId || isSelf;
+  const handleDownloadCv = () =>
+    downloadCv({
+      user,
+      targetId,
+      foundedOrganizations,
+      employedOrganizations,
+      canReadActivity: isSelf || isAdmin,
+      isSelf,
+    });
 
   return (
     <div className="space-y-6">
@@ -178,11 +190,21 @@ function ProfilePage() {
       <PageHeader
         title={userId ? "Member Profile" : "My Profile"}
         description={userId ? "View member's profile." : "View and manage your profile information."}
-        actionTitle={canEdit ? "Update Profile" : ""}
-        Icon={EditIcon}
-        onAction={() => router.push(userId ? `/dashboard/profile/update?userId=${userId}` : "/dashboard/profile/update")}
-        loading={false}
-        disabled={!canEdit}
+        actionTitle={canEdit ? "Update Profile" : "Download CV"}
+        Icon={canEdit ? EditIcon : Download}
+        onAction={
+          canEdit
+            ? () => router.push(userId ? `/dashboard/profile/update?userId=${userId}` : "/dashboard/profile/update")
+            : handleDownloadCv
+        }
+        loading={canEdit ? false : exportingCv}
+        disabled={false}
+        second={canEdit}
+        actionTitle2="Download CV"
+        Icon2={Download}
+        onAction2={handleDownloadCv}
+        loading2={exportingCv}
+        disabled2={!canEdit}
       />
 
       <div className="bg-card border border-border rounded-xl overflow-hidden p-5 sm:p-6">

@@ -216,7 +216,7 @@ export const ShowOrganizationToUpdate = ({
               </>
             )}
 
-            {org?.country?.id !== "RW" && (
+            {Boolean(org?.country?.id) && org?.country?.id !== "RW" && (
               <div className="flex flex-col">
                 <span className="text-xs font-semibold text-muted-foreground mb-1">
                   State

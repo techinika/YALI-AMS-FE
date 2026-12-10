@@ -36,6 +36,8 @@ import {
   getActiveRouteSegment,
   normalizeRoutePath,
 } from "../lib/utils/navigation.ts";
+import { formatDisplayUrl, normalizeExternalHref } from "../lib/utils/url.ts";
+import { buildProfileCvData, buildProfileCvFilename } from "../lib/utils/profile-cv.ts";
 
 function installMockWindowStorage() {
   const store = new Map<string, string>();
@@ -339,5 +341,107 @@ describe("Organization relations, direct chat titles, and sidebar route matching
       "/dashboard/chat/groups"
     );
     assert.equal(getActiveRouteSegment("/dashboard", segments), "/dashboard");
+  });
+});
+
+describe("URL safety and profile CV builder", () => {
+  it("normalizes safe external URLs and rejects dangerous or placeholder values", () => {
+    assert.equal(normalizeExternalHref("---"), null);
+    assert.equal(normalizeExternalHref("N/A"), null);
+    assert.equal(normalizeExternalHref("javascript:alert(1)"), null);
+    assert.equal(normalizeExternalHref("//evil.example/phish"), null);
+    assert.equal(normalizeExternalHref("linkedin.com/in/alice"), "https://linkedin.com/in/alice");
+    assert.equal(normalizeExternalHref("https://www.yali.rw/"), "https://www.yali.rw/");
+    assert.equal(formatDisplayUrl("https://www.yali.rw/"), "yali.rw");
+  });
+
+  it("builds CV data while strictly skipping missing or placeholder fields", () => {
+    const cv = buildProfileCvData({
+      user: {
+        firstName: "Alice",
+        middleName: "---",
+        lastName: "Mukamana",
+        email: "alice@example.org",
+        phoneNumber: "+250788000001",
+        whatsappNumber: "+250788000001",
+        bio: "   ",
+        genderName: "N/A",
+        nearestLandmark: "---",
+        residentCountry: { id: "RW", name: "Rwanda" },
+        residentDistrict: { id: "d1", name: "Gasabo" },
+        residentSector: { id: "s1", name: "" },
+        cohort: { id: 1, name: "Cohort 12" },
+        track: null,
+        linkedin: "linkedin.com/in/alice",
+        twitter: "javascript:alert(1)",
+        instagram: "",
+        facebook: null,
+        role: { id: "user", name: "USER" },
+        createdAt: "2026-01-10T10:00:00.000Z",
+        updatedAt: "2026-12-09T10:00:00.000Z",
+      },
+      foundedOrganizations: [
+        {
+          name: "Green Sparks",
+          position: "Founder",
+          website: "greensparks.rw",
+          country: { id: "RW", name: "Rwanda" },
+          district: { id: "d1", name: "Kicukiro" },
+          workingSectors: [{ id: "w1", name: "Agriculture" }, { id: "w2", name: "---" }],
+        },
+        {
+          name: "---",
+          position: "Ignored",
+        },
+      ],
+      employedOrganizations: [],
+      activityEvents: [
+        {
+          id: "evt-10",
+          model: "organization",
+          action: "organization_linked",
+          record_id: "org-1",
+          occurred_at: "2026-12-09T10:00:00.000Z",
+          details: { organization_name: "Green Sparks", relation: "founded", position: "Founder" },
+          actor_name: null,
+        },
+      ],
+      isSelf: true,
+      generatedAt: new Date("2026-12-10T08:00:00.000Z"),
+    });
+
+    assert.equal(cv.fullName, "Alice Mukamana");
+    assert.equal(cv.subtitle, "YALI Rwanda Alumni Member  ·  Cohort 12");
+    assert.equal(cv.summary, null);
+    assert.deepEqual(
+      cv.contactItems.map((c) => c.label),
+      ["Email", "Phone", "Location"]
+    );
+    assert.equal(
+      cv.contactItems.find((c) => c.label === "Location")?.value,
+      "Gasabo, Rwanda"
+    );
+    assert.deepEqual(
+      cv.personalDetails.map((d) => d.label),
+      ["Cohort", "Residence", "Member Since", "Last Updated"]
+    );
+    assert.deepEqual(cv.socialLinks, [
+      {
+        platform: "LinkedIn",
+        label: "linkedin.com/in/alice",
+        url: "https://linkedin.com/in/alice",
+      },
+    ]);
+    assert.equal(cv.foundedOrganizations.length, 1);
+    assert.equal(cv.foundedOrganizations[0].sectors, "Agriculture");
+    assert.equal(cv.foundedOrganizations[0].websiteUrl, "https://greensparks.rw/");
+    assert.equal(cv.employedOrganizations.length, 0);
+    assert.equal(cv.activityTimeline.length, 1);
+    assert.equal(cv.activityTimeline[0].title, "Linked Green Sparks");
+
+    assert.equal(
+      buildProfileCvFilename("Alice Mukamana!", new Date("2026-12-10T08:00:00.000Z")),
+      "alice-mukamana-cv-2026-12-10.pdf"
+    );
   });
 });

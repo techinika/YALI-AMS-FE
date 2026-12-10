@@ -3,7 +3,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useSearchParams } from "next/navigation";
-import { Check, Edit2, RotateCcw, Save, Sparkles, Upload, X } from "lucide-react";
+import { Check, Download, Edit2, RotateCcw, Save, Sparkles, Upload, X } from "lucide-react";
 import Loading from "@/app/loading";
 import { PageHeader } from "../parts/PageHeader";
 import { AutoSaveStatus } from "../parts/AutoSaveStatus";
@@ -16,7 +16,8 @@ import { Button } from "../ui/Button";
 import { ShowOrganizationToUpdate } from "../parts/update/ShowOrganizations";
 import { ProfileActivityTimeline } from "../parts/update/ProfileActivityTimeline";
 import { useCurrentUser } from "@/lib/data/use-current-user";
-import { getProfileById } from "@/lib/data/profiles";
+import { getProfileById, profileToMember } from "@/lib/data/profiles";
+import { useProfileCvExport } from "@/lib/hooks/use-profile-cv-export";
 import {
   listCountries,
   listDistricts,
@@ -124,6 +125,7 @@ export default function UpdateProfilePage() {
   const [message, setMessage] = useState<{ kind: "success" | "error"; text: string } | null>(null);
   const [previousBio, setPreviousBio] = useState<string | null>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
+  const { exporting: exportingCv, downloadCv } = useProfileCvExport();
 
   const { data: profile, isLoading: profileLoading } = useQuery({
     queryKey: ["profile", targetId],
@@ -325,6 +327,8 @@ export default function UpdateProfilePage() {
       setAvatarFile(null);
       setAvatarRemoved(false);
       await qc.invalidateQueries({ queryKey: ["profile", targetId] });
+      await qc.invalidateQueries({ queryKey: ["profile", "me"] });
+      await qc.invalidateQueries({ queryKey: ["profile", "me-chat"] });
       await qc.invalidateQueries({ queryKey: ["profiles"] });
       await qc.invalidateQueries({ queryKey: ["profile-activity", targetId] });
       setHydratedTargetId(null);
@@ -519,6 +523,21 @@ export default function UpdateProfilePage() {
         onAction={() => save.mutate()}
         loading={save.isPending}
         disabled={false}
+        second={Boolean(profile)}
+        actionTitle2="Download CV"
+        Icon2={Download}
+        onAction2={() =>
+          downloadCv({
+            user: profileToMember(profile),
+            targetId,
+            foundedOrganizations: founded,
+            employedOrganizations: employed,
+            canReadActivity: isSelf || isAdmin,
+            isSelf,
+          })
+        }
+        loading2={exportingCv}
+        disabled2={!profile}
       />
 
       {message && (

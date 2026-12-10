@@ -28,6 +28,7 @@ const NotificationBell = React.memo(() => {
 
   const { data } = useQuery({
     queryKey: ["notifications", "me"],
+    enabled: Boolean(user?.id),
     queryFn: async () => {
       const { data, error } = await listMyNotifications({ limit: 50 });
       if (error) throw error;
@@ -134,7 +135,7 @@ const NotificationBell = React.memo(() => {
             <h3 className="flex items-center text-sm font-bold text-foreground">
               <Bell className="mr-2 h-4 w-4 text-primary" aria-hidden="true" /> Notifications
             </h3>
-            {unreadCount > 0 && <span className="rounded-full bg-destructive/10 px-2 py-0.5 text-[10px] font-bold text-destructive">{unreadCount} unread</span>}
+            {unreadCount > 0 && <span className="text-xs font-semibold text-destructive tabular-nums">{unreadCount} unread</span>}
           </div>
           <div className="max-h-80 overflow-y-auto">
             {unread.length === 0 ? (

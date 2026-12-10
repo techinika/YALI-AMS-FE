@@ -1,7 +1,7 @@
 "use client";
 
 import React, { useEffect, useMemo, useState } from "react";
-import { User, MessageSquare, Clock, Bell, BarChart3, Trophy } from "lucide-react";
+import { User, MessageSquare, Clock, Bell, BarChart3, RefreshCw, Trophy } from "lucide-react";
 import Link from "next/link";
 import { useQuery } from "@tanstack/react-query";
 import { getDashboardStats } from "@/lib/data/stats";
@@ -58,9 +58,13 @@ StatCard.displayName = "StatCard";
 const ActivityTrendCard = ({
   points,
   loading,
+  isError,
+  onRetry,
 }: {
   points?: { date: string; count: number }[];
   loading?: boolean;
+  isError?: boolean;
+  onRetry?: () => void;
 }) => {
   const max = Math.max(1, ...(points ?? []).map((point) => point.count));
   return (
@@ -74,6 +78,20 @@ const ActivityTrendCard = ({
           {Array.from({ length: 7 }).map((_, i) => (
             <div key={i} className="h-40 flex-1 animate-pulse rounded-t bg-muted" />
           ))}
+        </div>
+      ) : isError ? (
+        <div className="flex flex-1 flex-col items-center justify-center gap-3 rounded-xl border border-red-200 bg-red-50 p-6 text-center">
+          <p className="text-sm text-red-700">Could not load activity trend right now.</p>
+          {onRetry && (
+            <button
+              type="button"
+              onClick={onRetry}
+              className="inline-flex min-h-[36px] items-center gap-1.5 rounded-lg border border-red-200 bg-white px-3 py-1.5 text-xs font-semibold text-red-700 hover:bg-red-100"
+            >
+              <RefreshCw className="h-3.5 w-3.5" aria-hidden="true" />
+              Retry
+            </button>
+          )}
         </div>
       ) : (points?.length ?? 0) > 0 ? (
         <ul className="flex flex-1 items-end gap-2" aria-label="Messages per day">
@@ -140,9 +158,13 @@ const MemberAvatar = ({
 const TopMembersCard = ({
   members,
   loading,
+  isError,
+  onRetry,
 }: {
   members?: { id: string; firstName: string; lastName: string; avatarPath: string | null; messageCount: number }[];
   loading?: boolean;
+  isError?: boolean;
+  onRetry?: () => void;
 }) => {
   return (
     <section aria-label="Top members" className="rounded-xl border border-border bg-card p-5 sm:p-6">
@@ -156,6 +178,20 @@ const TopMembersCard = ({
             <li key={i} className="h-10 animate-pulse rounded-lg bg-muted" />
           ))}
         </ul>
+      ) : isError ? (
+        <div className="flex flex-col items-start justify-between gap-3 rounded-xl border border-red-200 bg-red-50 p-4 sm:flex-row sm:items-center">
+          <p className="text-sm text-red-700">Could not load top active members right now.</p>
+          {onRetry && (
+            <button
+              type="button"
+              onClick={onRetry}
+              className="inline-flex min-h-[36px] shrink-0 items-center gap-1.5 rounded-lg border border-red-200 bg-white px-3 py-1.5 text-xs font-semibold text-red-700 hover:bg-red-100"
+            >
+              <RefreshCw className="h-3.5 w-3.5" aria-hidden="true" />
+              Retry
+            </button>
+          )}
+        </div>
       ) : (members?.length ?? 0) > 0 ? (
         <ol className="space-y-3">
           {members?.map((member, index) => (
@@ -184,15 +220,30 @@ const TopMembersCard = ({
 
 export default function DashboardHome() {
   const { role } = useCurrentUser();
-  const { data: stats, isLoading } = useQuery({
+  const {
+    data: stats,
+    isLoading,
+    isError: statsError,
+    refetch: refetchStats,
+  } = useQuery({
     queryKey: ["dashboard", "stats"],
     queryFn: getDashboardStats,
   });
-  const { data: trend, isLoading: trendLoading } = useQuery({
+  const {
+    data: trend,
+    isLoading: trendLoading,
+    isError: trendError,
+    refetch: refetchTrend,
+  } = useQuery({
     queryKey: ["dashboard", "trend"],
     queryFn: () => listActivityTrend(7),
   });
-  const { data: topMembers, isLoading: topMembersLoading } = useQuery({
+  const {
+    data: topMembers,
+    isLoading: topMembersLoading,
+    isError: topMembersError,
+    refetch: refetchTopMembers,
+  } = useQuery({
     queryKey: ["dashboard", "top-members"],
     queryFn: () => listTopMembers(3),
   });
@@ -215,11 +266,25 @@ export default function DashboardHome() {
       />
 
       <section aria-label="Key metrics">
-        <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
-          {cards.map((card) => (
-            <StatCard key={card.title} {...card} loading={isLoading} />
-          ))}
-        </div>
+        {statsError ? (
+          <div className="flex flex-col items-start justify-between gap-3 rounded-xl border border-red-200 bg-red-50 p-4 sm:flex-row sm:items-center">
+            <p className="text-sm text-red-700">Could not load key community metrics right now.</p>
+            <button
+              type="button"
+              onClick={() => refetchStats()}
+              className="inline-flex min-h-[36px] shrink-0 items-center gap-1.5 rounded-lg border border-red-200 bg-white px-3 py-1.5 text-xs font-semibold text-red-700 hover:bg-red-100"
+            >
+              <RefreshCw className="h-3.5 w-3.5" aria-hidden="true" />
+              Retry
+            </button>
+          </div>
+        ) : (
+          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
+            {cards.map((card) => (
+              <StatCard key={card.title} {...card} loading={isLoading} />
+            ))}
+          </div>
+        )}
       </section>
 
       <section
@@ -227,10 +292,10 @@ export default function DashboardHome() {
         className={`grid grid-cols-1 gap-6 ${role === "admin" ? "xl:grid-cols-2" : ""}`}
       >
         {role === "admin" && <RecentEventsCard />}
-        <ActivityTrendCard points={trend} loading={trendLoading} />
+        <ActivityTrendCard points={trend} loading={trendLoading} isError={trendError} onRetry={() => refetchTrend()} />
       </section>
 
-      <TopMembersCard members={topMembers} loading={topMembersLoading} />
+      <TopMembersCard members={topMembers} loading={topMembersLoading} isError={topMembersError} onRetry={() => refetchTopMembers()} />
     </div>
   );
 }

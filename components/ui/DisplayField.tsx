@@ -2,14 +2,7 @@
 
 import React from "react";
 import { ExternalLink } from "lucide-react";
-
-function normalizeExternalHref(raw?: string | null): string | null {
-  const value = (raw ?? "").trim();
-  if (!value || value === "---") return null;
-  if (/^https?:\/\//i.test(value)) return value;
-  if (/^[a-z0-9.-]+\.[a-z]{2,}(\/.*)?$/i.test(value)) return `https://${value}`;
-  return null;
-}
+import { normalizeExternalHref } from "@/lib/utils/url";
 
 function DisplayField({
   text,

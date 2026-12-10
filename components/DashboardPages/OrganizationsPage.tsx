@@ -23,6 +23,7 @@ import {
   updateOrganization,
 } from "@/lib/data/organizations";
 import { normalizeOrganizationRelation } from "@/lib/utils/organization-relation";
+import { normalizeExternalHref } from "@/lib/utils/url";
 import {
   listCountries,
   listDistricts,
@@ -47,6 +48,8 @@ const OrganizationCard = React.memo(
       .filter(Boolean)
       .join(", ");
 
+    const safeWebsiteHref = normalizeExternalHref(org?.website);
+
     return (
       <article
         className={`bg-card p-5 sm:p-6 rounded-xl border transition-colors ${
@@ -58,9 +61,9 @@ const OrganizationCard = React.memo(
             <Building2 size={20} aria-hidden="true" />
           </div>
           <div className="flex items-center gap-1">
-            {org.website && (
+            {safeWebsiteHref && (
               <a
-                href={org.website.startsWith("http") ? org.website : `https://${org.website}`}
+                href={safeWebsiteHref}
                 target="_blank"
                 rel="noopener noreferrer"
                 aria-label={`Visit ${org?.name} website`}

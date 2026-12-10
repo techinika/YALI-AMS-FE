@@ -9,6 +9,7 @@ import {
   ChevronLeft,
   Loader2,
   MessageSquare,
+  RefreshCw,
   Search,
   Send,
   Settings,
@@ -138,7 +139,12 @@ export default function IndividualChatPage() {
     },
   });
 
-  const { data: conversations = [], isLoading: loadingConversations } = useQuery({
+  const {
+    data: conversations = [],
+    isLoading: loadingConversations,
+    isError: conversationsError,
+    refetch: refetchConversations,
+  } = useQuery({
     queryKey: ["chat", "conversations"],
     queryFn: listMyConversations,
   });
@@ -200,7 +206,12 @@ export default function IndividualChatPage() {
   const [hasOlderMap, setHasOlderMap] = useState<Record<string, boolean>>({});
   const [loadingOlder, setLoadingOlder] = useState(false);
 
-  const { data: messages = [], isLoading: loadingMessages } = useQuery({
+  const {
+    data: messages = [],
+    isLoading: loadingMessages,
+    isError: messagesError,
+    refetch: refetchMessages,
+  } = useQuery({
     queryKey: ["chat", "messages", activeConversation?.id ?? currentId],
     enabled: Boolean(activeConversation?.id),
     queryFn: async () => {
@@ -514,7 +525,20 @@ export default function IndividualChatPage() {
 
           <ul className="flex-1 overflow-y-auto divide-y divide-border/60">
             {loadingConversations && <li className="p-4 text-center text-sm text-muted-foreground">Loading chats...</li>}
-            {!loadingConversations && filteredConversations.length === 0 && (
+            {!loadingConversations && conversationsError && (
+              <li className="p-6 text-center space-y-3">
+                <p className="text-sm text-red-700">Could not load conversations right now.</p>
+                <button
+                  type="button"
+                  onClick={() => refetchConversations()}
+                  className="inline-flex min-h-[36px] items-center gap-1.5 rounded-lg border border-border bg-card px-3 py-1.5 text-xs font-semibold text-foreground hover:bg-accent"
+                >
+                  <RefreshCw className="h-3.5 w-3.5" aria-hidden="true" />
+                  Retry
+                </button>
+              </li>
+            )}
+            {!loadingConversations && !conversationsError && filteredConversations.length === 0 && (
               <li className="p-6 text-center text-sm text-muted-foreground">No conversations yet.</li>
             )}
             {filteredConversations.map((conversation) => {
@@ -673,7 +697,20 @@ export default function IndividualChatPage() {
                 <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" /> Loading messages...
               </p>
             )}
-            {!loadingMessages && displayedMessages.length === 0 && (
+            {!loadingMessages && messagesError && (
+              <div className="flex h-full flex-col items-center justify-center gap-3 p-8 text-center">
+                <p className="text-sm text-red-700">Could not load messages right now.</p>
+                <button
+                  type="button"
+                  onClick={() => refetchMessages()}
+                  className="inline-flex min-h-[36px] items-center gap-1.5 rounded-lg border border-border bg-card px-3 py-1.5 text-xs font-semibold text-foreground hover:bg-accent"
+                >
+                  <RefreshCw className="h-3.5 w-3.5" aria-hidden="true" />
+                  Retry
+                </button>
+              </div>
+            )}
+            {!loadingMessages && !messagesError && displayedMessages.length === 0 && (
               <div className="flex h-full flex-col items-center justify-center gap-2.5 p-8 text-center text-muted-foreground">
                 <MessageSquare className="h-9 w-9 text-primary/40" aria-hidden="true" />
                 <p className="text-sm">{messageSearch ? "No messages match your search." : "No messages yet. Send one to start the conversation."}</p>

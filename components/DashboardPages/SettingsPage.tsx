@@ -9,6 +9,8 @@ import { getSupabaseBrowserClient } from "@/lib/data/client";
 import { signOut } from "@/lib/data/auth";
 import { useCurrentUser } from "@/lib/data/use-current-user";
 import { PROFILE_LIST_SELECT } from "@/lib/data/profiles";
+import { listUserOrganizations } from "@/lib/data/organizations";
+import { listProfileActivity } from "@/lib/data/activity";
 import { useModalAccessibility } from "@/lib/hooks/use-modal-a11y";
 import { toastSuccess, toastError } from "@/lib/toast";
 import Link from "next/link";
@@ -255,25 +257,30 @@ const DataPrivacy = () => {
       let organizations: unknown[] = [];
       let notifications: unknown[] = [];
       let contact: unknown = null;
+      let activity: unknown[] = [];
 
       if (userId) {
-        const [profileRes, orgsRes, notificationsRes, contactRes] = await Promise.all([
+        const [profileRes, orgsRes, notificationsRes, contactRes, activityRes] = await Promise.all([
           supabase.from("profiles").select(PROFILE_LIST_SELECT).eq("id", userId).maybeSingle(),
-          supabase
-            .from("user_organizations")
-            .select("id, relation, position, created_at, organization:organizations(id, name, sector)")
-            .eq("user_id", userId),
+          listUserOrganizations(userId),
           supabase
             .from("notifications")
             .select("id, title, message, link, opened, created_at")
             .eq("receiver_id", userId)
             .order("created_at", { ascending: false }),
           supabase.rpc("get_profile_contact", { p_user_id: userId }),
+          listProfileActivity({ userId, limit: 100, offset: 0 }).catch(() => []),
         ]);
+        if (profileRes.error) throw profileRes.error;
+        if (orgsRes.error) throw orgsRes.error;
+        if (notificationsRes.error) throw notificationsRes.error;
+        if (contactRes.error) throw contactRes.error;
+
         profile = profileRes.data ?? null;
         organizations = orgsRes.data ?? [];
         notifications = notificationsRes.data ?? [];
         contact = contactRes.data?.[0] ?? null;
+        activity = activityRes ?? [];
       }
 
       const blob = new Blob(
@@ -286,6 +293,7 @@ const DataPrivacy = () => {
               contact,
               organizations,
               notifications,
+              activity,
             },
             null,
             2
