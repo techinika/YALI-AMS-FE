@@ -1,4 +1,7 @@
 import { getSupabaseBrowserClient } from "./client";
+import type { ProfileActivityDetails, ProfileActivityEvent } from "../utils/activity-timeline";
+
+export type { ProfileActivityEvent, ProfileActivityDetails };
 
 export type ActivityTrendPoint = { date: string; count: number };
 
@@ -17,6 +20,31 @@ export async function listRecentActivity(limit = 10) {
     .select("*")
     .order("timestamp", { ascending: false })
     .limit(limit);
+}
+
+export async function listProfileActivity({
+  userId,
+  limit = 25,
+  offset = 0,
+}: {
+  userId: string;
+  limit?: number;
+  offset?: number;
+}): Promise<ProfileActivityEvent[]> {
+  const supabase = getSupabaseBrowserClient();
+  const { data, error } = await supabase.rpc(
+    "list_profile_activity" as never,
+    {
+      p_user_id: userId,
+      p_limit: limit,
+      p_offset: offset,
+    } as never
+  );
+  if (error) throw error;
+  return ((data ?? []) as unknown as ProfileActivityEvent[]).map((row) => ({
+    ...row,
+    details: row.details && typeof row.details === "object" ? row.details : {},
+  }));
 }
 
 export async function listActivityTrend(days = 7): Promise<ActivityTrendPoint[]> {

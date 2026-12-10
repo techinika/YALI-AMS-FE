@@ -30,7 +30,7 @@ create table auth.users (
   updated_at timestamptz not null default now()
 );
 create or replace function auth.uid() returns uuid language sql stable as $fn$
-  select nullif(current_setting('request.jwt.claims', true)::json ->> 'sub', '')::uuid
+  select nullif(nullif(current_setting('request.jwt.claims', true), '')::json ->> 'sub', '')::uuid
 $fn$;
 create schema if not exists storage;
 create table storage.buckets (
@@ -269,6 +269,36 @@ await check("stale profile embeddings clear automatically when bio changes", asy
   if (!String(rows[0]?.search_text ?? "").includes("Updated climate entrepreneur bio")) {
     throw new Error("expected search_text to include updated bio");
   }
+});
+
+await check(
+  "non-admins cannot read another member's profile activity timeline",
+  () => asUser(bob, (tx) => tx.query("select * from public.list_profile_activity($1, 20, 0)", [alice])),
+  "access denied",
+);
+
+await check("members see automatic profile and organization changes in their timeline", async () => {
+  await asUser(bob, async (tx) => {
+    await tx.query("update public.profiles set bio = 'Building clean water systems' where id = $1", [bob]);
+    const orgRes = await tx.query(
+      "insert into public.organizations (name, added_by) values ($1, $2) returning id",
+      ["Kigali Water Works", bob],
+    );
+    const orgId = orgRes.rows[0].id;
+    await tx.query(
+      "insert into public.user_organizations (user_id, organization_id, relation, position) values ($1, $2, $3, $4)",
+      [bob, orgId, "founded", "Director"],
+    );
+    await tx.query("delete from public.user_organizations where user_id = $1 and organization_id = $2", [bob, orgId]);
+  });
+
+  const { rows } = await asUser(bob, (tx) =>
+    tx.query("select model, action, details from public.list_profile_activity($1, 20, 0)", [bob]),
+  );
+  const actions = rows.map((r) => r.action);
+  if (!actions.includes("profile_updated")) throw new Error(`missing profile_updated: ${JSON.stringify(actions)}`);
+  if (!actions.includes("organization_linked")) throw new Error(`missing organization_linked: ${JSON.stringify(actions)}`);
+  if (!actions.includes("organization_removed")) throw new Error(`missing organization_removed: ${JSON.stringify(actions)}`);
 });
 
 console.log(`\n${passed} checks passed, ${failures} failure(s)`);

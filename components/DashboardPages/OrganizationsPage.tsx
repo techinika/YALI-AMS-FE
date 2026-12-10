@@ -323,6 +323,7 @@ function OrganizationsPage() {
       setMobileFormOpen(false);
       await queryClient.invalidateQueries({ queryKey: ["user-organizations", userId] });
       await queryClient.invalidateQueries({ queryKey: ["organizations"] });
+      await queryClient.invalidateQueries({ queryKey: ["profile-activity", userId] });
     },
     onError: (error: unknown) => {
       toastError(error instanceof Error ? error.message : "Failed to save organization. Please try again.");

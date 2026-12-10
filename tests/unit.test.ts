@@ -19,6 +19,11 @@ import {
 } from "../lib/hooks/use-form-autosave.ts";
 import { MAX_AVATAR_BYTES, validateAvatarFile } from "../lib/utils/avatar.ts";
 import { loadChatLastReadMap, saveChatLastRead } from "../lib/utils/chat-read.ts";
+import {
+  filterProfileActivityEvents,
+  formatProfileActivityEvent,
+  type ProfileActivityEvent,
+} from "../lib/utils/activity-timeline.ts";
 
 function installMockWindowStorage() {
   const store = new Map<string, string>();
@@ -186,5 +191,72 @@ describe("LocalStorage drafts & chat read helpers", () => {
     assert.equal(validateAvatarFile(validFile), null);
     assert.ok(validateAvatarFile(hugeFile)?.includes("maximum size is 3 MB"));
     assert.ok(validateAvatarFile(svgFile)?.includes("JPEG, PNG, WebP, or GIF"));
+  });
+});
+
+describe("Profile activity timeline formatting & filtering", () => {
+  const sampleEvents: ProfileActivityEvent[] = [
+    {
+      id: "evt-1",
+      model: "profile",
+      action: "profile_updated",
+      record_id: "user-1",
+      occurred_at: "2026-12-10T09:30:00.000Z",
+      details: { changed_fields: ["Biography", "Location", "Social links"] },
+      actor_name: null,
+    },
+    {
+      id: "evt-2",
+      model: "organization",
+      action: "organization_linked",
+      record_id: "org-1",
+      occurred_at: "2026-12-09T14:00:00.000Z",
+      details: {
+        organization_name: "Kigali Green Ventures",
+        relation: "founded",
+        position: "Co-founder",
+      },
+      actor_name: "Admin User",
+    },
+    {
+      id: "evt-3",
+      model: "organization",
+      action: "organization_removed",
+      record_id: "org-2",
+      occurred_at: "2026-12-08T11:00:00.000Z",
+      details: { organization_name: "Legacy Org", relation: "employed" },
+      actor_name: null,
+    },
+  ];
+
+  it("formats profile update and organization events cleanly", () => {
+    const profileItem = formatProfileActivityEvent(sampleEvents[0], true);
+    assert.equal(profileItem.category, "profile");
+    assert.equal(profileItem.title, "Profile details updated");
+    assert.equal(profileItem.description, "Updated Biography, Location, and Social links.");
+    assert.deepEqual(profileItem.metaParts, ["Profile update", "Updated by you"]);
+
+    const orgLinked = formatProfileActivityEvent(sampleEvents[1], true);
+    assert.equal(orgLinked.category, "organization");
+    assert.equal(orgLinked.title, "Linked Kigali Green Ventures");
+    assert.equal(orgLinked.description, "Added to Initiatives (founded) as Co-founder.");
+    assert.deepEqual(orgLinked.metaParts, ["Organization change", "Updated by Admin User"]);
+
+    const orgRemoved = formatProfileActivityEvent(sampleEvents[2], false);
+    assert.equal(orgRemoved.title, "Removed Legacy Org");
+    assert.equal(orgRemoved.description, "Unlinked from Employment.");
+    assert.deepEqual(orgRemoved.metaParts, ["Organization change"]);
+  });
+
+  it("filters events by all, profile, or organization categories", () => {
+    assert.equal(filterProfileActivityEvents(sampleEvents, "all").length, 3);
+    assert.deepEqual(
+      filterProfileActivityEvents(sampleEvents, "profile").map((e) => e.id),
+      ["evt-1"]
+    );
+    assert.deepEqual(
+      filterProfileActivityEvents(sampleEvents, "organization").map((e) => e.id),
+      ["evt-2", "evt-3"]
+    );
   });
 });

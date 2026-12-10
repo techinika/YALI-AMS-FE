@@ -14,6 +14,7 @@ import { Combobox } from "../ui/combobox";
 import { PhoneInputTailwind } from "../ui/tail-phone";
 import { Button } from "../ui/Button";
 import { ShowOrganizationToUpdate } from "../parts/update/ShowOrganizations";
+import { ProfileActivityTimeline } from "../parts/update/ProfileActivityTimeline";
 import { useCurrentUser } from "@/lib/data/use-current-user";
 import { getProfileById } from "@/lib/data/profiles";
 import {
@@ -317,6 +318,7 @@ export default function UpdateProfilePage() {
       setAvatarRemoved(false);
       await qc.invalidateQueries({ queryKey: ["profile", targetId] });
       await qc.invalidateQueries({ queryKey: ["profiles"] });
+      await qc.invalidateQueries({ queryKey: ["profile-activity", targetId] });
       setHydratedTargetId(null);
     },
     onError: (error: Error) => setMessage({ kind: "error", text: error.message }),
@@ -431,13 +433,35 @@ export default function UpdateProfilePage() {
       label: "Initiatives (founded)",
       statusText: String(founded.length),
       complete: false,
-      content: <ShowOrganizationToUpdate orgs={founded} userId={targetId} refetch={() => qc.invalidateQueries({ queryKey: ["user-organizations", targetId] })} organizations={organizations} organizationsLoading={orgsLoading} />,
+      content: (
+        <ShowOrganizationToUpdate
+          orgs={founded}
+          userId={targetId}
+          refetch={() => {
+            qc.invalidateQueries({ queryKey: ["user-organizations", targetId] });
+            qc.invalidateQueries({ queryKey: ["profile-activity", targetId] });
+          }}
+          organizations={organizations}
+          organizationsLoading={orgsLoading}
+        />
+      ),
     },
     {
       label: "Employment",
       statusText: String(employed.length),
       complete: false,
-      content: <ShowOrganizationToUpdate orgs={employed} userId={targetId} refetch={() => qc.invalidateQueries({ queryKey: ["user-organizations", targetId] })} organizations={organizations} organizationsLoading={orgsLoading} />,
+      content: (
+        <ShowOrganizationToUpdate
+          orgs={employed}
+          userId={targetId}
+          refetch={() => {
+            qc.invalidateQueries({ queryKey: ["user-organizations", targetId] });
+            qc.invalidateQueries({ queryKey: ["profile-activity", targetId] });
+          }}
+          organizations={organizations}
+          organizationsLoading={orgsLoading}
+        />
+      ),
     },
   ];
 
@@ -697,6 +721,8 @@ export default function UpdateProfilePage() {
           </Button>
         </div>
       </div>
+
+      <ProfileActivityTimeline userId={targetId} isSelf={isSelf} />
     </div>
   );
 }

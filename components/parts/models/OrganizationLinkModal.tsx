@@ -91,6 +91,7 @@ export default function OrganizationLinkModal({
       toastSuccess("Organization linked successfully!");
       await queryClient.invalidateQueries({ queryKey: ["user-organizations", userId] });
       await queryClient.invalidateQueries({ queryKey: ["organizations"] });
+      await queryClient.invalidateQueries({ queryKey: ["profile-activity", userId] });
       router.refresh();
       closeModal();
     } catch {

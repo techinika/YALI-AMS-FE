@@ -53,6 +53,7 @@ export const ShowOrganizationToUpdate = ({
       toastSuccess("Organization removed successfully!");
       await queryClient.invalidateQueries({ queryKey: ["user-organizations", userId] });
       await queryClient.invalidateQueries({ queryKey: ["organizations"] });
+      await queryClient.invalidateQueries({ queryKey: ["profile-activity", userId] });
       if (typeof refetch === "function") await refetch();
       router.refresh();
     } catch {
