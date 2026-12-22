@@ -1,224 +1,60 @@
-import { SupabaseClient } from "npm:@supabase/supabase-js@2";
-import { notificationTemplateEmail } from "./email-templates.ts";
-import { resendConfigured, sendEmailBatch } from "./resend.ts";
+import type { SupabaseClient } from "npm:@supabase/supabase-js@2";
+import { invitationEmail, notificationTemplateEmail } from "./email-templates.ts";
+import { DeliveryError, resendConfigured, sendEmail } from "./resend.ts";
 
-export type ClaimedQueueRow = {
-  id: string;
-  recipient_id: string | null;
-  recipient_email: string;
-  recipient_name: string | null;
-  category: string;
-  template_usage: string | null;
-  subject: string;
-  body: string;
-  link: string | null;
-  attempts: number;
+type Item = {
+  id: string; lease: string; attempts: number; category: string; first_attempt_at: string;
+  recipient_name: string | null; recipient_id: string; subject: string; body: string; link: string | null;
 };
 
-export type DispatchQueueSummary = {
-  claimed: number;
-  sent: number;
-  failed: number;
-  skipped: number;
-  emailConfigured: boolean;
-  errors: Array<{ id: string; email: string; error: string }>;
-};
-
-export function constantTimeEqual(a: string, b: string): boolean {
-  if (a.length !== b.length) return false;
-  let diff = 0;
-  for (let i = 0; i < a.length; i++) {
-    diff |= a.charCodeAt(i) ^ b.charCodeAt(i);
+async function invitation(db: SupabaseClient, item: Item, email: string, appUrl: string) {
+  const { data: existing } = await db.from("invitation_tokens").select("token_hash").eq("queue_id", item.id).maybeSingle().throwOnError();
+  let hash = existing?.token_hash;
+  if (!hash) {
+    const { data, error } = await db.auth.admin.generateLink({ type: "recovery", email });
+    if (error || data.user.id !== item.recipient_id || !data.properties.hashed_token) throw new DeliveryError("Could not issue invitation");
+    hash = data.properties.hashed_token;
+    await db.from("invitation_tokens").insert({ queue_id: item.id, token_hash: hash }).throwOnError();
   }
-  return diff === 0;
+  const actionUrl = `${appUrl}/reset-password/recover#token_hash=${encodeURIComponent(hash)}&type=recovery`;
+  return invitationEmail({ firstName: item.recipient_name || "there", actionUrl });
 }
 
-export async function dispatchEmailQueue(
-  admin: SupabaseClient,
-  appUrl: string,
-  options?: { limit?: number }
-): Promise<DispatchQueueSummary> {
-  const limit = Math.max(1, Math.min(100, options?.limit ?? 50));
-
-  if (!resendConfigured()) {
-    return {
-      claimed: 0,
-      sent: 0,
-      failed: 0,
-      skipped: 0,
-      emailConfigured: false,
-      errors: [],
-    };
-  }
-
-  const { data: claimedRows, error: claimError } = await admin.rpc(
-    "claim_email_queue_batch",
-    { p_limit: limit }
-  );
-  if (claimError) throw new Error(claimError.message);
-
-  const rows = (claimedRows ?? []) as ClaimedQueueRow[];
-  if (rows.length === 0) {
-    return {
-      claimed: 0,
-      sent: 0,
-      failed: 0,
-      skipped: 0,
-      emailConfigured: true,
-      errors: [],
-    };
-  }
-
-  const recipientIds = Array.from(
-    new Set(rows.map((r) => r.recipient_id).filter((id): id is string => Boolean(id)))
-  );
-  const profileMap = new Map<
-    string,
-    {
-      status: string;
-      first_name: string | null;
-      email_reminders_enabled: boolean;
-      email_announcements_enabled: boolean;
-    }
-  >();
-
-  if (recipientIds.length > 0) {
-    const { data: profiles } = await admin
-      .from("profiles")
-      .select("id, status, first_name, email_reminders_enabled, email_announcements_enabled")
-      .in("id", recipientIds);
-
-    for (const p of (profiles ?? []) as Array<{
-      id: string;
-      status: string;
-      first_name: string | null;
-      email_reminders_enabled: boolean;
-      email_announcements_enabled: boolean;
-    }>) {
-      profileMap.set(p.id, p);
-    }
-  }
-
-  const toSend: Array<{
-    row: ClaimedQueueRow;
-    payload: { subject: string; html: string; text: string };
-  }> = [];
-  let skipped = 0;
-
-  for (const row of rows) {
-    const email = (row.recipient_email ?? "").trim();
-    if (!email || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
-      await admin
-        .from("email_queue")
-        .update({ status: "skipped", last_error: "Invalid or missing recipient email." } as never)
-        .eq("id", row.id);
-      skipped++;
+export async function dispatch(db: SupabaseClient, appUrl: string, options: { limit?: number; id?: string; campaign?: string } = {}) {
+  const summary = { claimed: 0, sent: 0, skipped: 0, failed: 0, deferred: 0, emailConfigured: resendConfigured() };
+  if (!summary.emailConfigured) return summary;
+  const { data } = await db.rpc("claim_email_queue_batch", { p_limit: Math.min(20, options.limit || 20), p_id: options.id ?? null, p_campaign: options.campaign ?? null }).throwOnError();
+  const started = Date.now();
+  for (const item of data as Item[]) {
+    const update = (patch: Record<string, unknown>) => db.from("email_queue").update({ ...patch, lease: null })
+      .eq("id", item.id).eq("lease", item.lease).select("id").single().throwOnError();
+    if (Date.now() - started > 45000) {
+      await update({ status: "pending", attempts: item.attempts - 1 });
+      summary.deferred++;
       continue;
     }
-
-    const profile = row.recipient_id ? profileMap.get(row.recipient_id) : undefined;
-    if (profile) {
-      if (profile.status === "deleted") {
-        await admin
-          .from("email_queue")
-          .update({ status: "skipped", last_error: "Recipient account is deleted." } as never)
-          .eq("id", row.id);
-        skipped++;
+    if (summary.claimed++) await new Promise(resolve => setTimeout(resolve, 510));
+    try {
+      const { data: recipient } = await db.rpc("delivery_recipient", { p_id: item.id, p_lease: item.lease }).throwOnError();
+      if (recipient.reason) {
+        await update({ status: "skipped", last_error: recipient.reason });
+        summary.skipped++;
         continue;
       }
-
-      const isAnnouncement = row.category === "announcement";
-      const optedIn = isAnnouncement
-        ? profile.email_announcements_enabled
-        : profile.email_reminders_enabled;
-
-      if (!optedIn) {
-        await admin
-          .from("email_queue")
-          .update({
-            status: "skipped",
-            last_error: isAnnouncement
-              ? "Recipient opted out of announcement emails."
-              : "Recipient opted out of reminder emails.",
-          } as never)
-          .eq("id", row.id);
-        skipped++;
-        continue;
-      }
-    }
-
-    const firstName =
-      (row.recipient_name ?? profile?.first_name ?? "there").trim() || "there";
-    const payload = notificationTemplateEmail({
-      firstName,
-      title: row.subject,
-      rawMessage: row.body,
-      link: row.link,
-      appUrl,
-    });
-    toSend.push({ row, payload });
-  }
-
-  let sent = 0;
-  let failed = 0;
-  const errors: Array<{ id: string; email: string; error: string }> = [];
-
-  if (toSend.length > 0) {
-    const batchResult = await sendEmailBatch(
-      toSend.map((item) => ({
-        to: item.row.recipient_email,
-        subject: item.payload.subject,
-        html: item.payload.html,
-        text: item.payload.text,
-      }))
-    );
-
-    if (batchResult.failed.length === 0) {
-      const sentIds = toSend.map((item) => item.row.id);
-      await admin
-        .from("email_queue")
-        .update({
-          status: "sent",
-          sent_at: new Date().toISOString(),
-          last_error: null,
-        } as never)
-        .in("id", sentIds);
-      sent = sentIds.length;
-    } else {
-      const failedByEmail = new Map<string, string>();
-      for (const f of batchResult.failed) {
-        failedByEmail.set(f.to.toLowerCase(), f.error);
-      }
-      for (const item of toSend) {
-        const err = failedByEmail.get(item.row.recipient_email.toLowerCase());
-        if (err) {
-          failed++;
-          errors.push({ id: item.row.id, email: item.row.recipient_email, error: err });
-          await admin
-            .from("email_queue")
-            .update({ status: "failed", last_error: err.slice(0, 500) } as never)
-            .eq("id", item.row.id);
-        } else {
-          sent++;
-          await admin
-            .from("email_queue")
-            .update({
-              status: "sent",
-              sent_at: new Date().toISOString(),
-              last_error: null,
-            } as never)
-            .eq("id", item.row.id);
-        }
-      }
+      const isInvite = item.category === "invitation";
+      const elapsed = Date.now() - Date.parse(item.first_attempt_at);
+      if (elapsed > (isInvite ? 45 * 60000 : 23 * 3600000)) throw new DeliveryError("Retry window expired; review before reissuing", true);
+      const message = isInvite ? await invitation(db, item, recipient.email, appUrl)
+        : notificationTemplateEmail({ firstName: item.recipient_name || "there", title: item.subject, rawMessage: item.body, link: item.link, appUrl });
+      const providerId = await sendEmail({ ...message, to: recipient.email }, item.id);
+      await update({ status: "sent", provider_id: providerId, delivery_state: "accepted", sent_at: new Date().toISOString(), last_error: null });
+      summary.sent++;
+    } catch (error) {
+      const permanent = item.attempts >= 5 || (error instanceof DeliveryError && error.permanent);
+      await update({ status: permanent ? "failed" : "pending", last_error: error instanceof DeliveryError ? error.message : "Temporary delivery failure",
+        scheduled_for: new Date(Date.now() + 60000 * 2 ** (item.attempts - 1)).toISOString() });
+      if (permanent) summary.failed++; else summary.deferred++;
     }
   }
-
-  return {
-    claimed: rows.length,
-    sent,
-    failed,
-    skipped,
-    emailConfigured: true,
-    errors,
-  };
+  return summary;
 }

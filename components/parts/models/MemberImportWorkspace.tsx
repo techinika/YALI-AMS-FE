@@ -16,7 +16,7 @@ const CHUNK_SIZE = 25;
 
 type ImportSummary = {
   created: number;
-  emailsSent: number;
+  emailsQueued: number;
   emailConfigured: boolean;
   failed: { row: number; email: string; error: string }[];
   emailFailures: { email: string; error: string }[];
@@ -244,7 +244,7 @@ export function MemberImportWorkspace({
 
       const aggregated: ImportSummary = {
         created: 0,
-        emailsSent: 0,
+        emailsQueued: 0,
         emailConfigured: true,
         failed: [],
         emailFailures: [],
@@ -254,7 +254,7 @@ export function MemberImportWorkspace({
         const chunk = rows.slice(start, start + CHUNK_SIZE);
         const result = await importMembers(chunk, { sendEmails });
         aggregated.created += result.created;
-        aggregated.emailsSent += result.emailsSent;
+        aggregated.emailsQueued += result.emailsQueued;
         aggregated.emailConfigured = aggregated.emailConfigured && result.emailConfigured;
         for (const failure of result.failed) {
           const absoluteRow = start + failure.row;
@@ -276,7 +276,7 @@ export function MemberImportWorkspace({
 
       const summaryText = [
         `${aggregated.created} imported`,
-        aggregated.emailsSent > 0 ? `${aggregated.emailsSent} invitation emails sent` : null,
+        aggregated.emailsQueued > 0 ? `${aggregated.emailsQueued} invitations queued` : null,
         aggregated.failed.length > 0 ? `${aggregated.failed.length} rows failed` : null,
         aggregated.emailFailures.length > 0 ? `${aggregated.emailFailures.length} emails failed` : null,
       ]
@@ -291,7 +291,7 @@ export function MemberImportWorkspace({
 
       if (sendEmails && !aggregated.emailConfigured) {
         toastSuccess(`${aggregated.created} members imported as invited. Invitation emails are not configured.`);
-      } else if (aggregated.emailsSent > 0) {
+      } else if (aggregated.emailsQueued > 0) {
         toastSuccess(`${summaryText}.`);
       } else {
         toastSuccess(`${aggregated.created} members imported as invited. Send their set-password links from the Members page.`);
@@ -380,7 +380,7 @@ export function MemberImportWorkspace({
         <span>
           <span className="font-medium">Send invitation emails</span>
           <span className="block text-xs text-muted-foreground mt-0.5">
-            Sends one set-password email per member through Resend. Uncheck to import silently and share links manually.
+            Queue a password setup email per member. Uncheck for a silent import and invite later from Members.
           </span>
         </span>
       </label>
@@ -441,7 +441,7 @@ export function MemberImportWorkspace({
               <CheckCircle2 className="h-4 w-4 text-emerald-600 shrink-0" aria-hidden="true" />
               <span>
                 {importSummary.created} created
-                {importSummary.emailsSent > 0 ? ` · ${importSummary.emailsSent} emails sent` : ""}
+                {importSummary.emailsQueued > 0 ? ` · ${importSummary.emailsQueued} invitations queued` : ""}
                 {importSummary.failed.length > 0 ? ` · ${importSummary.failed.length} rows failed` : ""}
                 {importSummary.emailFailures.length > 0 ? ` · ${importSummary.emailFailures.length} emails failed` : ""}
               </span>

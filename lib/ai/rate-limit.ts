@@ -91,5 +91,6 @@ export async function checkAiRateLimit(
       // Fall back to in-memory limiter if RPC is unavailable.
     }
   }
+  if (process.env.NODE_ENV === "production") throw new Error("Rate limiter unavailable");
   return checkInMemoryAiRateLimit(scope, clientKey, opts);
 }

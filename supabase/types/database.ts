@@ -13,6 +13,12 @@ export type Json =
 export type Database = {
   public: {
     Tables: {
+      ai_usage: {
+        Row: { day: string; provider: string; model: string; kind: string; calls: number; input_tokens: number; output_tokens: number };
+        Insert: never;
+        Update: never;
+        Relationships: [];
+      };
       activity_logs: {
         Row: {
           action: string;
@@ -54,6 +60,8 @@ export type Database = {
       };
       broadcast_campaigns: {
         Row: {
+          published_at: string | null;
+          cancelled_at: string | null;
           audience_filter: NonNullable<Json>;
           created_at: string;
           created_by: string | null;
@@ -266,6 +274,12 @@ export type Database = {
       };
       email_queue: {
         Row: {
+          queue_msg_id: number | null;
+          lease: string | null;
+          first_attempt_at: string | null;
+          delivery_state: string | null;
+          delivery_at: string | null;
+          provider_id: string | null;
           attempts: number;
           body: string;
           campaign_id: string | null;
@@ -726,6 +740,9 @@ export type Database = {
       };
       profiles: {
         Row: {
+          ai_topics_enabled: boolean;
+          matching_enabled: boolean;
+          email_account_enabled: boolean;
           avatar_path: string | null;
           bio: string | null;
           cohort_id: number | null;
@@ -770,6 +787,9 @@ export type Database = {
           email: string;
           email_announcements_enabled?: boolean;
           email_reminders_enabled?: boolean;
+          email_account_enabled?: boolean;
+          matching_enabled?: boolean;
+          ai_topics_enabled?: boolean;
           embedding?: string | null;
           facebook?: string | null;
           first_name: string;
@@ -804,6 +824,9 @@ export type Database = {
           email?: string;
           email_announcements_enabled?: boolean;
           email_reminders_enabled?: boolean;
+          email_account_enabled?: boolean;
+          matching_enabled?: boolean;
+          ai_topics_enabled?: boolean;
           embedding?: string | null;
           facebook?: string | null;
           first_name?: string;
@@ -1091,6 +1114,7 @@ export type Database = {
           member_count: number;
         }[];
       };
+      change_campaign: { Args: { p_id: string; p_due: string | null; p_title?: string; p_message?: string }; Returns: undefined };
       admin_email_queue_summary: {
         Args: Record<PropertyKey, never>;
         Returns: {
@@ -1194,19 +1218,12 @@ export type Database = {
         }[];
       };
       claim_email_queue_batch: {
-        Args: { p_limit?: number };
-        Returns: {
-          attempts: number;
-          body: string;
-          category: string;
-          id: string;
-          link: string | null;
-          recipient_email: string;
-          recipient_id: string | null;
-          recipient_name: string | null;
-          subject: string;
-          template_usage: string | null;
-        }[];
+        Args: { p_limit?: number; p_id?: string | null; p_campaign?: string | null };
+        Returns: Database["public"]["Tables"]["email_queue"]["Row"][];
+      };
+      claim_match_documents: {
+        Args: { p_model: string };
+        Returns: { entity: string; revision: string; topics: string }[];
       };
       dashboard_activity_trend: {
         Args: { p_days?: number };

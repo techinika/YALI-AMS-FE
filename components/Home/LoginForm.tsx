@@ -6,7 +6,7 @@ import { useRouter, useSearchParams } from "next/navigation";
 import { useMemo, useRef, useState } from "react";
 import { Eye, EyeOff, LoaderCircle } from "lucide-react";
 import { z } from "zod";
-import { signInWithPassword } from "@/lib/data/auth";
+import { signInWithPassword, signOut } from "@/lib/data/auth";
 import { getMyProfile } from "@/lib/data/profiles";
 import { getMessages } from "@/lib/i18n";
 
@@ -97,6 +97,11 @@ export default function LoginForm() {
         return;
       }
       const profile = await getMyProfile().catch(() => null);
+      if (profile?.data?.status !== "active") {
+        await signOut();
+        setGeneralError("Your membership is not active. Complete your invitation or contact your chapter administrator.");
+        return;
+      }
       const role = (profile?.data?.role as string | undefined)?.toLowerCase();
       const nextPath = safeNextPath(searchParams.get("next"));
       const fallback = role === "admin" ? "/dashboard" : "/dashboard/profile";

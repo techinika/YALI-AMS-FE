@@ -149,8 +149,12 @@ after insert or delete on public.organization_working_sectors
 for each row execute function public.trg_refresh_profiles_from_org_ws();
 
 -- Backfill existing profiles to index organizations and working sectors.
+-- On a SQL Editor installation with communications already installed, defer
+-- this to the notification-safe backfill in 20261222000001_matching.sql.
 update public.profiles p
-set search_text = public.profiles_compute_search_text(p);
+set search_text = public.profiles_compute_search_text(p)
+where not exists (select 1 from pg_trigger
+  where tgrelid='public.profiles'::regclass and tgname='member_communication');
 
 -- 2. Allow authenticated users to persist their own matchmaking requests & items.
 drop policy if exists matchmaking_requests_insert on public.matchmaking_requests;

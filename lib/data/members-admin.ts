@@ -77,13 +77,11 @@ type FunctionResult<T> = T & { error?: string };
 
 export type InvitationResult = {
   user: { id: string; email: string };
-  inviteLink: string | null;
   emailSent: boolean;
   emailError: string | null;
 };
 
 export type ReinviteResult = {
-  inviteLink: string | null;
   emailSent: boolean;
   emailError: string | null;
 };
@@ -93,7 +91,7 @@ export type ImportResult = {
   failed: { row: number; error: string }[];
   results: { row: number; userId: string; email: string }[];
   emailsRequested: boolean;
-  emailsSent: number;
+  emailsQueued: number;
   emailFailures: { email: string; error: string }[];
   emailConfigured: boolean;
 };

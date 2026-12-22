@@ -81,10 +81,12 @@ const InviteUserModal: React.FC<InviteUserModalProps> = ({
     try {
       const result = await inviteMember({ firstName: name.trim(), email: email.trim() });
       if (result.emailSent) {
-        toastSuccess(`Invitation email sent to ${email.trim()}.`);
+        toastSuccess(`Invitation accepted for delivery to ${email.trim()}.`);
+      } else if (result.emailError) {
+        toastError(`Member created. ${result.emailError}`);
       } else {
         toastSuccess(
-          `Invitation created for ${name.trim()}. Email was not sent; copy the link from the Members page.`
+          `Invitation queued for ${name.trim()}.`
         );
       }
       clearDraft();

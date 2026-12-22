@@ -41,11 +41,11 @@ variables are prefixed `NEXT_PUBLIC_`; server-only secrets never are.
 
 ## Edge Functions
 
-Both functions use the service-role key, verify the caller's JWT and require an
-admin `profiles.role` for privileged actions.
+`admin-members` checks active membership and role. Deploy the retired matchmaking handler to disable the old endpoint; matching now runs in Next.js.
 
 ```bash
 npx supabase functions deploy admin-members
+npx supabase functions deploy embedding-worker
 npx supabase functions deploy matchmaking
 npx supabase functions logs admin-members
 ```
@@ -56,15 +56,15 @@ secrets before deploying:
 ```bash
 npx supabase secrets set \
   RESEND_API_KEY=re_... \
+  CRON_SECRET="$CRON_SECRET" \
   EMAIL_FROM="YALI AMS <no-reply@yalirwandachapter.org>" \
   APP_URL="https://your-app.example"
 ```
 
-See the root `README.md` for the full Resend invitation setup. Supabase Auth
-continues to use its default mailer.
+See [Supabase Queues and Cron](../docs/supabase-jobs.md) for Vault credentials and worker setup, and [deployment](../docs/ai-and-communications.md) for production Auth SMTP and webhooks.
 
 They are Deno/TypeScript and are excluded from the Next.js `tsconfig`; type-check
-them with `deno check supabase/functions/*/index.ts` (requires Deno).
+them with `deno check --config supabase/functions/embedding-worker/deno.json --node-modules-dir=none supabase/functions/*/index.ts` (requires Deno).
 
 ## Database migrations
 

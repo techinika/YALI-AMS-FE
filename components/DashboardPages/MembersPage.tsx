@@ -240,23 +240,11 @@ const MembersPage = () => {
     mutationFn: (id: string) => reinviteMember(id),
     onSuccess: async (result) => {
       if (result.emailSent) {
-        toastSuccess("Invitation email sent.");
+        toastSuccess("Invitation accepted for delivery.");
         return;
       }
-      if (result.inviteLink) {
-        try {
-          await navigator.clipboard.writeText(result.inviteLink);
-          toastSuccess(
-            result.emailError
-              ? `Email not sent (${result.emailError}). Invitation link copied instead.`
-              : "Invitation link copied to your clipboard."
-          );
-          return;
-        } catch {
-          // clipboard unavailable (insecure context); fall through
-        }
-      }
-      toastSuccess("Invitation renewed.");
+      if (result.emailError) toastError(result.emailError);
+      else toastSuccess("Invitation queued for delivery.");
     },
     onError: (error: Error) => toastError(error.message || "Failed to re-invite the member."),
   });

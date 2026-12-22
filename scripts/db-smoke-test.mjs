@@ -2,14 +2,14 @@
 //
 // Applies every migration and the seed to an in-memory PostgreSQL 18 (PGlite),
 // then exercises the RLS policies and SECURITY DEFINER functions. Supabase-only
-// pieces (auth/storage schemas, Vault-style helpers, the pgvector/pg_trgm
-// extensions and their opclasses) are stubbed because PGlite ships without
-// extensions. Statements that need those extensions are skipped, everything else
-// is the real migration SQL.
+// pieces (auth/storage, Vault, cron and pg_net) are stubbed. pgvector and pgmq are real;
+// the trigram index and citext extension are omitted.
 //
 // Run with `npm run db:test`.
 
 import { PGlite } from "@electric-sql/pglite";
+import { vector } from "@electric-sql/pglite-pgvector";
+import { pgmq } from "@electric-sql/pglite-pgmq";
 import { randomUUID } from "node:crypto";
 import { readFileSync, readdirSync } from "node:fs";
 import path from "node:path";
@@ -26,6 +26,8 @@ create table auth.users (
   email text,
   raw_user_meta_data jsonb not null default '{}'::jsonb,
   email_confirmed_at timestamptz,
+  encrypted_password text,
+  raw_app_meta_data jsonb default '{}'::jsonb,
   created_at timestamptz not null default now(),
   updated_at timestamptz not null default now()
 );
@@ -53,10 +55,23 @@ grant all on storage.buckets to anon, authenticated;
 create publication supabase_realtime;
 create schema if not exists extensions;
 grant usage on schema extensions to anon, authenticated, service_role;
-create or replace function extensions._stub_vec_dist(a text, b text) returns double precision language sql immutable as $fn$
-  select 0.0::double precision
+create extension vector with schema extensions;
+create extension pgmq;
+-- Record scheduler registrations and asynchronous HTTP requests in memory.
+-- No external calls, production credentials or background processes in tests.
+create schema cron;
+create schema vault;
+create schema net;
+create table vault.decrypted_secrets(name text primary key,decrypted_secret text);
+create table cron.job(jobname text primary key,schedule text,command text);
+create function cron.schedule(text,text,text) returns bigint language sql as $fn$
+  insert into cron.job values($1,$2,$3) on conflict(jobname) do update set schedule=$2,command=$3 returning 1::bigint
 $fn$;
-create operator <=> (leftarg = text, rightarg = text, procedure = extensions._stub_vec_dist);
+create table net.requests(id bigserial primary key,url text,headers jsonb,body jsonb);
+create function net.http_post(url text,headers jsonb,body jsonb,timeout_milliseconds int) returns bigint language sql as $fn$
+  insert into net.requests(url,headers,body) values($1,$2,$3) returning id
+$fn$;
+set search_path=public,extensions;
 `;
 
 // PGlite has no extension control files, so extension statements and the
@@ -66,18 +81,58 @@ const adapt = (sql) =>
   sql
     .replace(/^\s*create\s+extension[^;]*;\s*$/gim, "")
     .replace(/\bcitext\b/g, "text")
-    .replace(/\bvector(?:\s*\(\s*\d+\s*\))?/g, "text")
-    .replace(/create\s+index\s+if\s+not\s+exists\s+\w+\s+on\s+public\.\w+\s+using\s+hnsw[^;]*;/gis, "")
     .replace(/create\s+index\s+if\s+not\s+exists\s+profiles_search_trgm_idx[^;]*;/gis, "")
     .replace(/\.\s*gin_trgm_ops/g, "");
 
-const db = await PGlite.create();
+const db = await PGlite.create({ extensions: { vector, pgmq } });
+const testVector = JSON.stringify(Array(768).fill(0.1));
 await db.exec(bootstrap);
 
 let failures = 0;
+const migrationSql = file => adapt(readFileSync(path.join(supabaseDir, "migrations", file), "utf8"));
 for (const file of readdirSync(path.join(supabaseDir, "migrations")).filter((f) => f.endsWith(".sql")).sort()) {
   try {
-    await db.exec(adapt(readFileSync(path.join(supabaseDir, "migrations", file), "utf8")));
+    if (file === "20261222000001_matching.sql") {
+      // Reproduce SQL Editor recovery when the earlier AI objects are absent
+      // but communications and delivery already succeeded. Roll back the
+      // fixture before exercising the normal migration order below.
+      await db.transaction(async tx => {
+        await tx.exec(`
+          drop function public.check_ai_rate_limit(text,text,int,int);
+          drop table public.ai_rate_limits;
+          drop function public.match_groups_by_embedding(vector,int);
+          drop function public.match_profiles_by_embedding(vector,uuid,int);
+          drop function public.upsert_my_profile_embedding(vector);
+          alter table public.conversations drop column embedding;
+          insert into auth.users(id,email,email_confirmed_at) values(gen_random_uuid(),'upgrade@example.org',now());
+        `);
+        await tx.exec(migrationSql('20261222000002_communications.sql'));
+        await tx.exec(migrationSql('20261222000003_delivery.sql'));
+        // Also exercise db push --include-all against an installation where
+        // the two older search upgrades are missing from migration history.
+        await tx.exec('savepoint replay_search_upgrades');
+        await tx.exec(migrationSql('20261208000001_ai_matchmaking_upgrades.sql'));
+        await tx.exec(migrationSql('20261209000001_ai_matchmaking_search_upgrades.sql'));
+        await tx.exec(migrationSql(file));
+        await tx.exec(migrationSql('20261222000004_supabase_queues.sql'));
+        const { rows: [upgrade] } = await tx.query(`select
+          (select count(*)::int from public.match_documents) documents,
+          (select count(*)::int from public.email_queue) emails,
+          (select count(*)::int from public.profiles where content_updated_at=updated_at) preserved`);
+        if (upgrade.documents !== 1 || upgrade.emails !== 0 || upgrade.preserved !== 1) throw Error('Out-of-order migration recovery failed');
+        await tx.exec('rollback to savepoint replay_search_upgrades');
+        await tx.exec(migrationSql(file));
+        await tx.exec(migrationSql('20261222000004_supabase_queues.sql'));
+        const { rows: [result] } = await tx.query(`select
+          (select allowed from public.check_ai_rate_limit('test','legacy',1,60000)) as allowed,
+          (select count(*)::int from public.match_documents) as documents,
+          (select count(*)::int from public.email_queue) as emails`);
+        if (!result.allowed || result.documents !== 1 || result.emails !== 0) throw Error('Matching recovery failed');
+        await tx.rollback();
+      });
+      console.log('PASS matching and queue recovery without legacy AI objects');
+    }
+    await db.exec(migrationSql(file));
     console.log(`OK   ${file}`);
   } catch (error) {
     failures++;
@@ -271,7 +326,7 @@ await check("service_role check_ai_rate_limit enforces sliding window", async ()
 });
 
 await check("stale profile embeddings clear automatically when bio changes", async () => {
-  await db.query("update public.profiles set embedding = '[0.1,0.2]' where id = $1", [alice]);
+  await db.query("update public.profiles set embedding = $2 where id = $1", [alice, testVector]);
   await db.query("update public.profiles set bio = 'Updated climate entrepreneur bio' where id = $1", [alice]);
   const { rows } = await db.query("select embedding, search_text from public.profiles where id = $1", [alice]);
   if (rows[0]?.embedding !== null) throw new Error("expected embedding to clear when indexed bio changed");
@@ -456,7 +511,7 @@ await check("members can update email opt-ins and reminder cron respects prefere
   // Make bob and carol stale (> 6 months) and active
   await db.exec("alter table public.profiles disable trigger set_updated_at_profiles;");
   await db.query(
-    "update public.profiles set updated_at = now() - interval '7 months', status = 'active' where id in ($1, $2)",
+    "update public.profiles set content_updated_at = now() - interval '7 months', status = 'active' where id in ($1, $2)",
     [bob, carol],
   );
   await db.exec("alter table public.profiles enable trigger set_updated_at_profiles;");
@@ -496,6 +551,120 @@ await check("members can update email opt-ins and reminder cron respects prefere
       throw new Error("claim_email_queue_batch did not claim bob's due reminder");
     }
   });
+});
+
+await check("silent imports, explicit invitation, activation and welcome are distinct events", async () => {
+  const id = randomUUID();
+  await db.query(`insert into auth.users(id,email,email_confirmed_at,raw_app_meta_data,encrypted_password) values($1,'new@example.org',now(),'{"ams_invited":true}','initial')`,[id]);
+  const categories = async () => (await db.query('select category from email_queue where recipient_id=$1 order by category',[id])).rows.map(r=>r.category).join(',');
+  if (await categories()) throw Error('silent import generated mail');
+  await db.query('select queue_invitation($1)',[id]);
+  await db.query('select queue_invitation($1)',[id]);
+  await db.query('update auth.users set updated_at=now() where id=$1',[id]);
+  if (await categories() !== 'invitation' || (await db.query('select status from profiles where id=$1',[id])).rows[0].status !== 'invited') throw Error('premature activation or duplicate');
+  await db.query("update auth.users set encrypted_password='chosen' where id=$1",[id]);
+  if (await categories() !== 'invitation,signup_welcome') throw Error('welcome not queued after password');
+});
+
+await check("campaign creation is idempotent; future posts stay private and can be cancelled", async () => {
+  const id=randomUUID();
+  const payload={title:'Scheduled test',message:'Hello [name]',sendInApp:true,sendEmail:true,audience:{status:'active'},scheduledFor:new Date(Date.now()+3600000).toISOString()};
+  for(let i=0;i<2;i++) await db.query('select schedule_campaign($1,$2,$3)',[alice,id,JSON.stringify(payload)]);
+  if((await db.query('select 1 from notifications where title=$1',[payload.title])).rows.length) throw Error('premature publication');
+  await asUser(alice,tx=>tx.query('select change_campaign($1,null)',[id]));
+  if((await db.query("select 1 from email_queue where campaign_id=$1 and status='pending'",[id])).rows.length) throw Error('cancel failed');
+  payload.title='Publish once'; delete payload.scheduledFor;
+  const nowId=randomUUID();
+  for(let i=0;i<2;i++) await db.query('select schedule_campaign($1,$2,$3)',[alice,nowId,JSON.stringify(payload)]);
+  if((await db.query('select 1 from notifications where title=$1 and receiver_id=$2',[payload.title,alice])).rows.length!==1) throw Error('duplicate publication');
+});
+
+await check("queue recovers abandoned jobs, rechecks consent and preserves early webhook events",async()=>{
+  const id=randomUUID(), provider=randomUUID();
+  await db.query(`insert into email_queue(id,recipient_id,recipient_email,category,subject,body,status,updated_at,attempts)
+    values($1,$2,'carol@example.com','announcement','Example','body','processing',now()-interval '6 minutes',1)`,[id,carol]);
+  const item=(await db.query('select * from claim_email_queue_batch(1,$1,null)',[id])).rows[0];
+  if(item?.attempts!==2) throw Error('stale job not recovered');
+  const decision=(await db.query('select delivery_recipient($1,$2) as r',[id,item.lease])).rows[0].r;
+  if(!decision.reason?.includes('Opted out')) throw Error('ignored opt-out');
+  await db.query("select record_delivery($1,'delivered',now())",[provider]);
+  await db.query("update email_queue set provider_id=$1,delivery_state='accepted' where id=$2",[provider,id]);
+  await db.query("select record_delivery($1,'delivery_delayed',now()-interval '1 hour')",[provider]);
+  if((await db.query('select delivery_state from email_queue where id=$1',[id])).rows[0].delivery_state!=='delivered') throw Error('event ordering failed');
+});
+
+await check("AI budget and provider usage are shared and admin-only",async()=>{
+  const first=await db.query("select reserve_ai_call('bedrock','nova','text',1) ok");
+  const second=await db.query("select reserve_ai_call('gemini','flash','text',1) ok");
+  if(!first.rows[0].ok || second.rows[0].ok) throw Error('unbounded provider calls');
+  await db.query("select report_ai_tokens('bedrock','nova','text',19,22)");
+  const admin=await asUser(alice,tx=>tx.query('select input_tokens,output_tokens from ai_usage'));
+  const member=await asUser(bob,tx=>tx.query('select * from ai_usage'));
+  if(Number(admin.rows[0].input_tokens)!==19 || Number(admin.rows[0].output_tokens)!==22 || member.rows.length) throw Error('invalid usage report');
+});
+
+await check("AI indexing respects consent, revisions, model isolation and content timestamps", async()=>{
+  const bob = randomUUID();
+  await db.query("insert into auth.users(id,email,email_confirmed_at) values($1,'fixture@example.org',now())",[bob]);
+  await db.query("update profiles set bio='Education private@example.com',ai_topics_enabled=true where id=$1",[bob]);
+  const source=(await db.query('select revision,topics,content_updated_at from match_documents join profiles on id=entity where id=$1',[bob])).rows[0];
+  if(source.topics!=='education') throw Error(`unexpected external data: ${source.topics}`);
+  const claimed = await db.query("select * from claim_match_documents('bedrock')");
+  if(!claimed.rows.some(row=>row.entity===bob && row.revision===source.revision)) throw Error('missing backfill job');
+  await db.query("select save_match_vector($1,$2,'bedrock',$3)",[bob,source.revision,testVector]);
+  const matches = async model => (await db.query("select * from rank_matches($1,array['absent'],$2,$4) where entity=$3",[alice,model,bob,testVector])).rows;
+  if(!(await matches('bedrock')).length || (await matches('gemini')).length) throw Error('model space mismatch');
+  await db.query('update profiles set ai_topics_enabled=false where id=$1',[bob]);
+  await db.query("select save_match_vector($1,$2,'bedrock',$3)",[bob,source.revision,testVector]);
+  if((await matches('bedrock')).length) throw Error('stale vector accepted');
+  if(String((await db.query('select content_updated_at from profiles where id=$1',[bob])).rows[0].content_updated_at)!==String(source.content_updated_at)) throw Error('preference changed activity');
+  if(!(await db.query("select entity from rank_matches($1,array['education'],null,null) where entity=$2",[alice,bob])).rows.length) throw Error('local fallback broken');
+  const rid=(await db.query("select record_matches($1,'education','','summary','local',$2) id",[alice,JSON.stringify([{kind:'user',entity:bob,score:80,reason:'Education'}])])).rows[0].id;
+  if(!(await db.query('select id from matchmaking_items where request_id=$1',[rid])).rows.length) throw Error('missing history');
+});
+
+await check("Supabase Queues hides claimed mail, delays retries, and acknowledges completion", async () => {
+  const id = randomUUID();
+  await db.query(`insert into email_queue(id,recipient_id,recipient_email,category,subject,body)
+    values($1,$2,'alice@example.com','announcement','Example','Private text')`,[id,alice]);
+  const messages = async () => (await db.query(`select message,vt>clock_timestamp() hidden from pgmq.q_ams_email where message->>'id'=$1`,[id])).rows;
+  const [queued] = await messages();
+  if (queued.hidden || Object.keys(queued.message).join() !== 'id') throw Error('unexpected queue payload');
+  const batch = await db.query('select * from claim_email_queue_batch(50)');
+  if (!batch.rows.some(r=>r.id===id) || !(await messages())[0].hidden) throw Error('missing visibility timeout');
+  await db.query("update email_queue set status='pending',scheduled_for=now()+interval '2 minutes' where id=$1",[id]);
+  const retry = await messages();
+  if (retry.length!==1 || !retry[0].hidden) throw Error('retry not delayed or duplicated');
+  await db.query("update email_queue set scheduled_for=now() where id=$1",[id]);
+  await db.query('select * from claim_email_queue_batch(1,$1,null)',[id]);
+  await db.query("update email_queue set status='sent' where id=$1",[id]);
+  if ((await messages()).length) throw Error('completed message not acknowledged');
+});
+
+await check("embedding jobs contain only revision IDs and disappear on opt-out", async () => {
+  const id = randomUUID();
+  await db.query("insert into auth.users(id,email,email_confirmed_at) values($1,'queue@example.org',now())",[id]);
+  await db.query("update profiles set ai_topics_enabled=true,bio='Education' where id=$1",[id]);
+  const { rows: [doc] } = await db.query('select revision from match_documents where entity=$1',[id]);
+  const jobs = async () => (await db.query(`select message from pgmq.q_ams_embeddings where message->>'revision'=$1`,[doc.revision])).rows;
+  const [job] = await jobs();
+  if (Object.keys(job.message).join()!=='revision') throw Error('unexpected embedding payload');
+  await db.query('update profiles set ai_topics_enabled=false where id=$1',[id]);
+  if ((await jobs()).length) throw Error('withdrawn job still queued');
+});
+
+await check("Cron schedules resolve Vault secrets only at execution and target Supabase workers", async () => {
+  await db.exec(`insert into vault.decrypted_secrets values ('ams_project_url','https://test.supabase.co/'),('ams_anon_key','gateway'),('ams_cron_secret','fixture-secret');
+    insert into email_queue(recipient_email,category,subject,body) values('test@example.org','announcement','Cron','Body');`);
+  const { rows } = await db.query('select jobname,command from cron.job');
+  if (rows.length!==5) throw Error('missing schedules');
+  for (const job of rows) await db.exec(job.command);
+  const calls = (await db.query('select * from net.requests')).rows;
+  if (calls.length!==2 || !calls.some(r=>r.body.action==='dispatch-email-queue')) throw Error('missing worker requests');
+  for (const name of ['admin-members','embedding-worker']) {
+    const request = calls.find(r=>r.url===`https://test.supabase.co/functions/v1/${name}`);
+    if (request?.headers['x-cron-secret']!=='fixture-secret' || request.headers.Authorization!=='Bearer gateway') throw Error('wrong worker authentication');
+  }
 });
 
 console.log(`\n${passed} checks passed, ${failures} failure(s)`);

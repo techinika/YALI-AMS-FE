@@ -55,14 +55,21 @@ export async function updateSession(request: NextRequest) {
     return NextResponse.redirect(redirectUrl);
   }
 
-  if (user && isAuthRoute && !isResetRoute && !isAuthCallbackRoute) {
+  if (user && (isProtectedRoute || (isAuthRoute && !isResetRoute && !isAuthCallbackRoute))) {
     const redirectUrl = request.nextUrl.clone();
     const { data: prof } = await supabase
       .from("profiles")
-      .select("role")
+      .select("role,status")
       .eq("id", user.id)
       .maybeSingle();
-    const role = String(prof?.role ?? user.app_metadata?.role ?? "").toLowerCase();
+    if (prof?.status !== "active") {
+      if (!isProtectedRoute) return supabaseResponse;
+      redirectUrl.pathname = "/";
+      redirectUrl.search = "";
+      return NextResponse.redirect(redirectUrl);
+    }
+    if (isProtectedRoute) return supabaseResponse;
+    const role = prof.role;
     redirectUrl.pathname = role === "admin" ? "/dashboard" : "/dashboard/profile";
     return NextResponse.redirect(redirectUrl);
   }

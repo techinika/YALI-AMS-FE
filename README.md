@@ -43,8 +43,11 @@ Copy `.env.example` to `.env.local` and fill in the values.
 | `SUPABASE_SERVICE_ROLE_KEY` | server | Service-role key (Edge Functions, admin imports) |
 | `SUPABASE_DB_URL` | server | Postgres connection string (CLI/migration tooling) |
 | `SUPABASE_ACCESS_TOKEN` | server | Supabase management token (`db push`, function deploys) |
-| `EMBEDDING_*` / `LLM_*` | server | Optional AI provider settings for Edge Functions |
-| `RESEND_API_KEY` / `EMAIL_FROM` | server | Resend invitation emails (Supabase Auth keeps its default mailer) |
+| `AWS_BEARER_TOKEN_BEDROCK` / `BEDROCK_REGION` | Next.js server + Edge Functions | Bedrock API key and runtime region |
+| `GEMINI_API_KEY` | Next.js server + Edge Functions | Google Gemini fallback |
+| `RESEND_API_KEY` / `EMAIL_FROM` | Edge Function | Verified sender and sending key |
+| `CRON_SECRET` | Supabase Vault + Edge Functions | Matches `ams_cron_secret` in Vault |
+| `RESEND_WEBHOOK_SECRET` | Next.js server | Resend endpoint signing secret |
 | `APP_URL` | server | Public app origin used in invitation links |
 | `MIGRATION_SOURCE_ENV` / `DATABASE_URL` | server | Read-only MySQL source for `npm run migrate:mysql` |
 
@@ -88,10 +91,9 @@ Open [http://localhost:3000](http://localhost:3000).
   generated `supabase/types/database.ts`.
 - `components/DashboardPages/*` — dashboard screens; `components/parts/*` —
   shared shell, chat and profile pieces.
-- `supabase/migrations` — schema, RLS, functions, triggers, Realtime, pg_cron.
-- `supabase/functions/{admin-members,matchmaking}` — service-role Edge
-  Functions (JWT + `profiles.role` checks); `supabase/functions/_shared` holds
-  the Resend client and email templates.
+- `supabase/migrations` — schema, RLS, functions, triggers, Realtime, Supabase Queues and Cron. See [Vault and worker setup](docs/supabase-jobs.md).
+- `app/api/ai/*` handles authenticated matching, biographies and directory filters. Deploy the retired `matchmaking` Edge Function once to remove the old endpoint.
+- `supabase/functions/admin-members` handles member administration and dispatch; `_shared` contains queue, Resend and template code.
 - `scripts/` — reference-seed generator and the read-only MySQL → Supabase
   migration tooling.
 
@@ -122,15 +124,12 @@ without "Auto Confirm User" cannot sign in until they are confirmed.
 
 ## Email (Resend)
 
-Supabase Auth keeps its **default mailer** for confirmation and password-reset
-emails. Invitations are sent **outside Supabase** through the Resend API by the
-`admin-members` Edge Function.
+Configure **custom SMTP for Supabase Auth** before production. Invitations and other application messages use the Resend API through `admin-members`. Follow [AI and communications deployment](docs/ai-and-communications.md) for the required migrations, scheduler, recovery template, and webhook.
 
 We do **not** use Supabase's invite feature (`inviteUserByEmail`): members are
 provisioned with `email_confirm: true`, so Supabase has no invite email to send.
 Instead, the function sends a branded set-password email containing a one-time
-`token_hash` link to `/reset-password/recover`, which the PKCE browser client
-verifies with `verifyOtp`.
+`token_hash` in the URL fragment. The browser verifies it on password submission.
 
 ### 1. Verify the sending domain
 
@@ -145,14 +144,14 @@ address.
 ```bash
 npx supabase secrets set \
   RESEND_API_KEY=re_... \
+  CRON_SECRET="$CRON_SECRET" \
   EMAIL_FROM="YALI AMS <no-reply@yalirwandachapter.org>" \
   APP_URL="https://your-app.example"
 npx supabase functions deploy admin-members
+npx supabase functions deploy embedding-worker
 ```
 
-`APP_URL` is used to build the `/reset-password/recover` link; it falls back to
-the request `Origin` header. Invitation links do not depend on Supabase's
-redirect allow-list because they carry the one-time token hash directly.
+`APP_URL` must be the trusted HTTPS application origin (HTTP loopback is supported locally).
 
 ### 3. Test
 
@@ -168,10 +167,9 @@ curl -X POST "$NEXT_PUBLIC_SUPABASE_URL/functions/v1/admin-members" \
 ```
 
 Invites from "Add new member" and "Invite" send email automatically, and bulk
-import has a **Send invitation emails** toggle. If Resend is not configured, the
-UI still shows/copies the set-password link for manual sharing.
+import has a **Send invitation emails** toggle. Silent imports queue no onboarding email. Invitations remain pending if delivery is not configured.
 
-### Optional: move Supabase Auth to Resend later
+### Production: configure Supabase Auth SMTP
 
 Configure custom SMTP in **Dashboard → Authentication → Emails → SMTP
 Settings**: host `smtp.resend.com`, port `587`, user `resend`, password = API

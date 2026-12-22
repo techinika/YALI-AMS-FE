@@ -385,7 +385,7 @@ const EmailPreferencesTab = () => {
     mutationFn: (patch: Partial<EmailPreferences>) => updateMyEmailPreferences(patch),
     onSuccess: (next) => {
       qc.setQueryData(["settings", "email-preferences"], next);
-      toastSuccess("Email preferences saved.");
+      toastSuccess("Preferences saved.");
     },
     onError: (err: Error) => {
       toastError(err.message || "Could not update email preferences.");
@@ -439,7 +439,7 @@ const EmailPreferencesTab = () => {
       <div>
         <h2 className="text-lg sm:text-xl font-semibold text-foreground flex items-center gap-2">
           <Mail className="w-5 h-5 text-primary" aria-hidden="true" />
-          Email Notifications
+          Email & matching preferences
         </h2>
         <p className="mt-1 text-sm text-muted-foreground">
           Choose which automated emails you want to receive. In-app notifications in your AMS inbox remain available at all times.
@@ -469,10 +469,14 @@ const EmailPreferencesTab = () => {
             id: "pref-email-reminders",
             title: "Profile & account reminders",
             description:
-              "Receive scheduled 6-month profile update reminders, profile-change confirmations, onboarding welcome notes, and profile completeness nudges.",
+              "Receive reminders after six months without a profile change and occasional completion requests.",
             checked: prefs.email_reminders_enabled,
             onToggle: () =>
               updatePref.mutate({ email_reminders_enabled: !prefs.email_reminders_enabled }),
+          })}
+          {renderToggle({
+            id: "account-notices", title: "Account notices", description: "Welcome and profile-change emails.",
+            checked: prefs.email_account_enabled, onToggle: () => updatePref.mutate({ email_account_enabled: !prefs.email_account_enabled }),
           })}
           {renderToggle({
             id: "pref-email-announcements",
@@ -482,6 +486,14 @@ const EmailPreferencesTab = () => {
             checked: prefs.email_announcements_enabled,
             onToggle: () =>
               updatePref.mutate({ email_announcements_enabled: !prefs.email_announcements_enabled }),
+          })}
+          {renderToggle({
+            id: "matching", title: "Appear in interest matching", description: "Allow members to find your professional interests in local searches.",
+            checked: prefs.matching_enabled, onToggle: () => updatePref.mutate({ matching_enabled: !prefs.matching_enabled, ai_topics_enabled: false }),
+          })}
+          {prefs.matching_enabled && renderToggle({
+            id: "matching-ai", title: "AI topic matching", description: "Share selected professional keywords with Amazon Bedrock and Google Gemini for semantic matching. Turn off to remove your topic vectors.",
+            checked: prefs.ai_topics_enabled, onToggle: () => updatePref.mutate({ ai_topics_enabled: !prefs.ai_topics_enabled }),
           })}
         </div>
       )}
@@ -495,13 +507,16 @@ const EmailPreferencesTab = () => {
 
 const settingsTabs = [
   { id: "account", name: "Account & Security", icon: Lock, component: AccountSecurity },
-  { id: "notifications", name: "Email Preferences", icon: Mail, component: EmailPreferencesTab },
+  { id: "notifications", name: "Email & Matching", icon: Mail, component: EmailPreferencesTab },
   { id: "data", name: "Data & Privacy", icon: ShieldCheck, component: DataPrivacy },
   { id: "password", name: "Password", icon: KeyRound, component: PasswordTab },
 ];
 
 export default function SettingsPage() {
   const [activeTab, setActiveTab] = useState(settingsTabs[0].id);
+  useEffect(() => {
+    if (new URLSearchParams(window.location.search).get("tab") === "notifications") setActiveTab("notifications");
+  }, []);
   const ActiveComponent = settingsTabs.find((tab) => tab.id === activeTab)?.component || AccountSecurity;
   return (
     <div className="space-y-6">

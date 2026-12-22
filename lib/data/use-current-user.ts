@@ -21,14 +21,11 @@ async function fetchCurrentUser(): Promise<{ user: User | null; role: string | n
   }
   const { data: profile } = await supabase
     .from("profiles")
-    .select("role")
+    .select("role,status")
     .eq("id", nextUser.id)
     .maybeSingle();
 
-  const nextRole =
-    (profile?.role as string | undefined) ??
-    (nextUser.app_metadata?.role as string | undefined) ??
-    null;
+  const nextRole = profile?.status === "active" ? profile.role : null;
 
   return {
     user: nextUser,

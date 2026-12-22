@@ -19,6 +19,8 @@ import {
   type MatchResult,
 } from "@/lib/data/matchmaking";
 import { toastError } from "@/lib/toast";
+import { useCurrentUser } from "@/lib/data/use-current-user";
+import { getSupabaseBrowserClient } from "@/lib/data/client";
 import { readStoredDraft, useFormAutoSave } from "@/lib/hooks/use-form-autosave";
 
 dayjs.extend(relativeTime);
@@ -72,6 +74,12 @@ const hasMatchDraftContent = (val: MatchDraft) =>
   val.selected.length > 0 || val.description.trim().length > 0;
 
 export const InterestMatching = () => {
+  const { user } = useCurrentUser();
+  return user ? <MemberMatching key={user.id} userId={user.id} /> : null;
+};
+
+function MemberMatching({ userId }: { userId: string }) {
+  const draftKey = `${MATCH_DRAFT_KEY}.${userId}`;
   const router = useRouter();
   const qc = useQueryClient();
   const [selected, setSelected] = useState<string[]>([]);
@@ -88,7 +96,7 @@ export const InterestMatching = () => {
     markRestored,
     clearDraft,
   } = useFormAutoSave<MatchDraft>({
-    storageKey: MATCH_DRAFT_KEY,
+    storageKey: draftKey,
     values: draftValues,
     baseline: emptyMatchDraft,
     enabled: hydrated,
@@ -96,7 +104,7 @@ export const InterestMatching = () => {
   });
 
   useEffect(() => {
-    const stored = readStoredDraft<Partial<MatchDraft>>(MATCH_DRAFT_KEY);
+    const stored = readStoredDraft<Partial<MatchDraft>>(draftKey);
     if (stored?.data) {
       const nextSelected = Array.isArray(stored.data.selected) ? stored.data.selected : [];
       const nextDescription = typeof stored.data.description === "string" ? stored.data.description : "";
@@ -107,10 +115,10 @@ export const InterestMatching = () => {
       }
     }
     setHydrated(true);
-  }, [markRestored]);
+  }, [markRestored, draftKey]);
 
-  const { data: history = [] } = useQuery({
-    queryKey: ["matchmaking", "history"],
+  const { data: history = [], isError: historyError } = useQuery({
+    queryKey: ["matchmaking", "history", userId],
     queryFn: () => listMatchmakingHistory(6),
   });
 
@@ -165,13 +173,13 @@ export const InterestMatching = () => {
   const canSubmit = selected.length > 0 || description.trim().length >= 8;
 
   const toggle = (id: string) =>
-    setSelected((prev) => (prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id]));
+    setSelected((prev) => (prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id].slice(0, 20)));
 
   return (
     <div className="space-y-6">
       <PageHeader
         title="Interest matching"
-        description="Find members and groups that share your interests."
+        description="Choose up to 20 interests. Your search may be processed by Amazon Bedrock or Google Gemini. Omit personal contact details."
         actionTitle="Browse members"
         Icon={Sparkles}
         onAction={() => router.push("/dashboard/members")}
@@ -249,6 +257,7 @@ export const InterestMatching = () => {
           </label>
           <textarea
             id="match-description"
+            maxLength={1000}
             rows={3}
             value={description}
             onChange={(e) => setDescription(e.target.value)}
@@ -407,7 +416,13 @@ export const InterestMatching = () => {
         <h2 id="match-history" className="mb-3 text-lg font-semibold text-foreground">
           Recent matches
         </h2>
-        {history.length === 0 ? (
+        {history.length > 0 && <button type="button" className="text-sm text-primary mb-3" onClick={async () => {
+          if (!window.confirm("Delete all your saved match requests?")) return;
+          const { error } = await getSupabaseBrowserClient().from("matchmaking_requests").delete().eq("user_id", userId);
+          if (error) return toastError("Could not clear history.");
+          await qc.invalidateQueries({ queryKey: ["matchmaking", "history", userId] });
+        }}>Clear history (automatically removed after 90 days)</button>}
+        {historyError ? <p role="alert">Could not load your history.</p> : history.length === 0 ? (
           <p className="rounded-xl border border-dashed border-border bg-muted/30 p-6 text-center text-sm text-muted-foreground">
             No match requests yet. Pick a few interests to get started.
           </p>

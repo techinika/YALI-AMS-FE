@@ -24,12 +24,13 @@ export default function ResetPassword() {
   const passwordRef = useRef<HTMLInputElement>(null);
   const confirmRef = useRef<HTMLInputElement>(null);
   const verifyRef = useRef<Promise<string | null> | null>(null);
+  const pendingToken = useRef<string | null>(null);
+  const recoveryUser = useRef<string | null>(null);
   const [form, setForm] = useState({ password: "", confirmPassword: "" });
   const [errors, setErrors] = useState<Errors>({});
   const [generalError, setGeneralError] = useState("");
   const [verifyingLink, setVerifyingLink] = useState(true);
   const [linkInvalid, setLinkInvalid] = useState(false);
-  const [hasRecoveryProof, setHasRecoveryProof] = useState(false);
   const [isLoading, setIsLoading] = useState(false);
   const [success, setSuccess] = useState(false);
   const [showPassword, setShowPassword] = useState(false);
@@ -40,9 +41,9 @@ export default function ResetPassword() {
     let active = true;
     const supabase = getSupabaseBrowserClient();
     const search = new URLSearchParams(window.location.search);
-    const tokenHash = search.get("token_hash");
-    const otpType = search.get("type");
     const hash = new URLSearchParams(window.location.hash.replace(/^#/, ""));
+    const tokenHash = hash.get("token_hash") || search.get("token_hash");
+    const otpType = hash.get("type") || search.get("type");
     const accessToken = hash.get("access_token");
     const refreshToken = hash.get("refresh_token");
     const hashType = hash.get("type");
@@ -55,9 +56,9 @@ export default function ResetPassword() {
       window.history.replaceState({}, "", url.toString());
     };
 
-    const { data: authListener } = supabase.auth.onAuthStateChange((event) => {
-      if (event === "PASSWORD_RECOVERY" && active) {
-        setHasRecoveryProof(true);
+    const { data: authListener } = supabase.auth.onAuthStateChange((event, session) => {
+      if (event === "PASSWORD_RECOVERY" && active && session) {
+        recoveryUser.current = session.user.id;
         setLinkInvalid(false);
         setGeneralError("");
         setVerifyingLink(false);
@@ -74,28 +75,9 @@ export default function ResetPassword() {
     // Admin-generated invites use a token hash so the PKCE browser client can
     // verify them (the default implicit-flow action link is rejected).
     if (tokenHash && otpType === "recovery") {
-      const promise = supabase.auth
-        .verifyOtp({ token_hash: tokenHash, type: "recovery" })
-        .then(({ error }) => {
-          clearUrl();
-          if (error) {
-            const msg = "This password reset link is invalid or has expired. Please request a new one.";
-            failLink(msg);
-            return msg;
-          }
-          if (active) {
-            setHasRecoveryProof(true);
-            setVerifyingLink(false);
-          }
-          return null;
-        })
-        .catch(() => {
-          clearUrl();
-          const msg = "This password reset link is invalid or has expired. Please request a new one.";
-          failLink(msg);
-          return msg;
-        });
-      verifyRef.current = promise;
+      // Opening an email preview must not consume a one-time token.
+      pendingToken.current = tokenHash;
+      setVerifyingLink(false);
       return () => {
         active = false;
         authListener.subscription.unsubscribe();
@@ -103,10 +85,10 @@ export default function ResetPassword() {
     }
 
     // Fallback for older implicit-flow recovery links.
-    if (accessToken && refreshToken && (!hashType || hashType === "recovery")) {
+    if (accessToken && refreshToken && hashType === "recovery") {
       const promise = supabase.auth
         .setSession({ access_token: accessToken, refresh_token: refreshToken })
-        .then(({ error }) => {
+        .then(({ data, error }) => {
           clearUrl();
           if (error) {
             const msg = "This password reset link is invalid or has expired. Please request a new one.";
@@ -114,7 +96,7 @@ export default function ResetPassword() {
             return msg;
           }
           if (active) {
-            setHasRecoveryProof(true);
+            recoveryUser.current = data.user?.id ?? null;
             setVerifyingLink(false);
           }
           return null;
@@ -133,16 +115,15 @@ export default function ResetPassword() {
     }
 
     // PKCE code exchange via /auth/callback sets the yali_recovery_flow cookie.
-    const hasCallbackCookie = document.cookie
-      .split(";")
-      .some((part) => part.trim().startsWith("yali_recovery_flow=1"));
+    const callbackUser = document.cookie.split(";").map(part => part.trim())
+      .find(part => part.startsWith("yali_recovery_flow="))?.split("=")[1];
 
     supabase.auth
       .getSession()
       .then(({ data: { session } }) => {
         if (!active) return;
-        if (session && hasCallbackCookie) {
-          setHasRecoveryProof(true);
+        if (session && callbackUser === session.user.id) {
+          recoveryUser.current = session.user.id;
           setVerifyingLink(false);
           return;
         }
@@ -192,8 +173,19 @@ export default function ResetPassword() {
         }
       }
       const supabase = getSupabaseBrowserClient();
+      if (pendingToken.current) {
+        const { data, error } = await supabase.auth.verifyOtp({ token_hash: pendingToken.current, type: "recovery" });
+        if (error || !data.user) {
+          setGeneralError("This link is invalid or has expired. Please request a new one.");
+          setLinkInvalid(true);
+          return;
+        }
+        pendingToken.current = null;
+        recoveryUser.current = data.user.id;
+        window.history.replaceState({}, "", window.location.pathname);
+      }
       const { data: { session } } = await supabase.auth.getSession();
-      if (!session || !hasRecoveryProof) {
+      if (!session || session.user.id !== recoveryUser.current) {
         setGeneralError("This password reset link is invalid or has expired. Please request a new one.");
         setLinkInvalid(true);
         return;

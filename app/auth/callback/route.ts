@@ -9,11 +9,11 @@ export async function GET(request: Request) {
 
   if (code) {
     const supabase = await createServer();
-    const { error } = await supabase.auth.exchangeCodeForSession(code);
-    if (!error) {
+    const { data, error } = await supabase.auth.exchangeCodeForSession(code);
+    if (!error && data.user) {
       const response = NextResponse.redirect(`${origin}${safeNext}`);
       if (safeNext.startsWith("/reset-password")) {
-        response.cookies.set("yali_recovery_flow", "1", {
+        response.cookies.set("yali_recovery_flow", data.user.id, {
           path: "/reset-password",
           maxAge: 900,
           sameSite: "lax",

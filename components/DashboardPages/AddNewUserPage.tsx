@@ -9,13 +9,12 @@ import AddPersonalInfo from "../parts/insertUser/AddPersonalInfo";
 import { MemberImportWorkspace } from "../parts/models/MemberImportWorkspace";
 import { listCountries, listDistricts } from "@/lib/data/reference";
 import { buildImportTemplateCsv } from "@/lib/utils/member-csv";
-import { toastError, toastSuccess } from "@/lib/toast";
+import { toastSuccess } from "@/lib/toast";
 
 function NewProfile() {
   const [mode, setMode] = useState<"single" | "bulk">("single");
   const [submissionStatus, setSubmissionStatus] = useState<"idle" | "success">("idle");
   const [inviteResult, setInviteResult] = useState<{
-    inviteLink: string | null;
     emailSent: boolean;
     emailError: string | null;
     email: string;
@@ -38,7 +37,6 @@ function NewProfile() {
 
   const handleSectionSuccess = useCallback(
     (result?: {
-      inviteLink: string | null;
       emailSent: boolean;
       emailError: string | null;
       email: string;
@@ -128,50 +126,13 @@ function NewProfile() {
           <p className="mb-2 text-xl font-bold text-emerald-800">Member profile saved</p>
           <p className="mb-4 text-sm text-emerald-800">
             {inviteResult?.emailSent
-              ? <>An invitation email was sent to <strong>{inviteResult.email}</strong>.</>
-              : inviteResult && !inviteResult.inviteLink
-                ? "The new member has been created, but the set-password link could not be generated."
-                : "The new member has been created. Send them the link below so they can set a password."}
+              ? <>Invitation accepted for delivery to <strong>{inviteResult.email}</strong>.</>
+              : "Invitation recorded. Check the email queue for delivery status."}
           </p>
           {inviteResult && !inviteResult.emailSent && inviteResult.emailError && (
             <p className="mb-4 rounded-lg border border-amber-200 bg-amber-50 px-4 py-3 text-left text-sm text-amber-900">
-              The email could not be sent: {inviteResult.emailError}
+              {inviteResult.emailError}
             </p>
-          )}
-          {inviteResult?.inviteLink && (
-            <div className="mb-6 text-left">
-              <label htmlFor="invite-link" className="mb-1.5 block text-sm font-medium text-emerald-900">
-                Set-password link
-              </label>
-              <div className="flex flex-col sm:flex-row gap-2">
-                <input
-                  id="invite-link"
-                  readOnly
-                  value={inviteResult.inviteLink}
-                  onFocus={(event) => event.currentTarget.select()}
-                  className="min-w-0 min-h-[44px] flex-1 rounded-lg border border-emerald-300 bg-white px-3 py-2 text-xs text-gray-700"
-                />
-                <button
-                  type="button"
-                  onClick={async () => {
-                    const link = inviteResult?.inviteLink;
-                    if (!link) return;
-                    try {
-                      await navigator.clipboard.writeText(link);
-                      toastSuccess("Set-password link copied.");
-                    } catch {
-                      toastError("Could not copy the link. Select it and copy manually.");
-                    }
-                  }}
-                  className="min-h-[44px] rounded-lg bg-emerald-700 px-4 py-2 text-sm font-semibold text-white hover:bg-emerald-800"
-                >
-                  Copy
-                </button>
-              </div>
-              <p className="mt-2 text-xs text-emerald-800">
-                The member uses this link to choose a password. If it expires, use the re-invite button on the Members page.
-              </p>
-            </div>
           )}
           <button
             type="button"

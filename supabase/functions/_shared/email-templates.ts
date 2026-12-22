@@ -1,6 +1,8 @@
 // Transactional email templates. Keep the markup simple and inline-styled so
 // it renders consistently across mail clients (including Outlook).
 
+import sanitize from "npm:sanitize-html@2.17.0";
+import { convert } from "npm:html-to-text@9.0.5";
 const APP_NAME = "YALI AMS";
 const APP_DESCRIPTION = "YALI Rwanda Chapter Alumni Management System";
 const FONT_STACK =
@@ -116,7 +118,7 @@ export function invitationEmail({ firstName, actionUrl }: { firstName: string; a
         <table role="presentation" width="100%" border="0" cellpadding="0" cellspacing="0" style="margin:0 0 20px;background:#f0fdf4;border-left:4px solid #0f3d2e;border-radius:6px;">
           <tr>
             <td style="padding:12px 14px;font-size:13px;line-height:1.6;color:#14532d;">
-              This link can only be used once. If it has expired, ask a YALI AMS
+              This link works once for one hour. If it has expired, ask a YALI AMS
               administrator to resend your invitation.
             </td>
           </tr>
@@ -134,7 +136,7 @@ An account has been created for you in the ${APP_DESCRIPTION}.
 Set your password:
 ${actionUrl}
 
-This link can only be used once. If it has expired, ask a YALI AMS administrator to resend your invitation.
+This link works once for one hour. If it has expired, ask a YALI AMS administrator to resend your invitation.
 
 If you were not expecting this invitation, you can ignore this email. Your account will stay inactive until you set a password.`,
   };
@@ -211,46 +213,16 @@ export function resolveEmailActions(link: string | null | undefined, appUrl: str
 }
 
 function sanitizeEmailBodyHtml(raw: string, appUrl: string): string {
-  const base = appUrl.trim().replace(/\/+$/, "");
-  const allowed = new Set(["b", "strong", "i", "em", "u", "a", "p", "br", "ul", "ol", "li", "span"]);
-  const stripped = raw
-    .replace(/<!--[\s\S]*?-->/g, "")
-    .replace(/<(script|style|iframe|object|embed|svg|math|noscript|template)\b[^>]*>[\s\S]*?<\/\1>/gi, "")
-    .replace(/<(script|style|iframe|object|embed|svg|math|noscript|template)\b[^>]*\/?>/gi, "");
-
-  return stripped.replace(/<\/?([a-z0-9-]+)([^>]*)>/gi, (full, rawTag: string, rawAttrs: string) => {
-    const tag = rawTag.toLowerCase();
-    if (!allowed.has(tag)) return "";
-    if (full.startsWith("</")) return tag === "br" ? "" : `</${tag}>`;
-    if (tag === "br") return "<br />";
-    if (tag === "p") return '<p style="margin:0 0 14px;font-size:15px;line-height:1.65;color:#1f2937;">';
-    if (tag === "a") {
-      const hrefMatch = rawAttrs.match(/\bhref\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s"'=<>`]+))/i);
-      const href = (hrefMatch?.[1] ?? hrefMatch?.[2] ?? hrefMatch?.[3] ?? "").trim();
-      if (!/^(https?:\/\/|\/(?!\/))/i.test(href)) return "<span>";
-      const absolute = href.startsWith("/") ? `${base}${href}` : href;
-      return `<a href="${escapeHtml(absolute)}" style="color:#0f3d2e;font-weight:600;text-decoration:underline;">`;
-    }
-    return `<${tag}>`;
+  return sanitize(raw, {
+    allowedTags: ["b", "strong", "i", "em", "u", "a", "p", "br", "ul", "ol", "li", "span"],
+    allowedAttributes: { a: ["href"] }, allowedSchemes: ["https", "http"], allowProtocolRelative: false,
+    transformTags: { a: (_: string, attrs: Record<string,string>) => {
+      const href = attrs.href || "";
+      return { tagName: "a", attribs: { href: /^\/(?!\/)/.test(href) ? appUrl + href : href } };
+    } },
   });
 }
 
-function htmlToPlainText(raw: string): string {
-  return raw
-    .replace(/<(script|style)\b[^>]*>[\s\S]*?<\/\1>/gi, " ")
-    .replace(/<\/p>/gi, "\n\n")
-    .replace(/<br\s*\/?>/gi, "\n")
-    .replace(/<[^>]+>/g, " ")
-    .replace(/&nbsp;/gi, " ")
-    .replace(/&amp;/gi, "&")
-    .replace(/&lt;/gi, "<")
-    .replace(/&gt;/gi, ">")
-    .replace(/&quot;/gi, '"')
-    .replace(/&#39;/gi, "'")
-    .replace(/[ \t]+\n/g, "\n")
-    .replace(/\n{3,}/g, "\n\n")
-    .trim();
-}
 
 export function notificationTemplateEmail({
   firstName,
@@ -266,11 +238,11 @@ export function notificationTemplateEmail({
   appUrl: string;
 }) {
   const name = firstName.trim() || "there";
-  const personalized = rawMessage.replace(/\[name\]/gi, escapeHtml(name));
+  const personalized = rawMessage.replace(/\[name\]/gi, () => escapeHtml(name));
   const looksLikeHtml = /<\/?[a-z][\s\S]*>/i.test(personalized);
   const bodyHtml = looksLikeHtml
     ? sanitizeEmailBodyHtml(personalized, appUrl)
-    : `<p style="margin:0 0 16px;font-size:15px;line-height:1.65;color:#1f2937;">${escapeHtml(rawMessage.replace(/\[name\]/gi, name)).replace(/\r?\n/g, "<br />")}</p>`;
+    : `<p>${escapeHtml(rawMessage.replace(/\[name\]/gi, () => name)).replace(/\r?\n/g, "<br />")}</p>`;
 
   const actions = resolveEmailActions(link, appUrl);
   const buttonsHtml =
@@ -293,7 +265,8 @@ export function notificationTemplateEmail({
         </table>`
       : "";
 
-  const plainBody = htmlToPlainText(rawMessage.replace(/\[name\]/gi, name));
+  const plainBody = convert(bodyHtml, { wordwrap: false });
+  const settings = `${appUrl}/dashboard/settings?tab=notifications`;
   const plainActions = actions.map((act) => `${act.label}: ${act.url}`).join("\n");
 
   return {
@@ -301,8 +274,8 @@ export function notificationTemplateEmail({
     html: shell({
       title,
       preheader: plainBody.slice(0, 140),
-      body: `${bodyHtml}${buttonsHtml}`,
+      body: `${bodyHtml}${buttonsHtml}<p><a href="${escapeHtml(settings)}">Manage email preferences or unsubscribe</a></p>`,
     }),
-    text: `${plainBody}${plainActions ? `\n\nActions:\n${plainActions}` : ""}`,
+    text: `${plainBody}${plainActions ? `\n\nActions:\n${plainActions}` : ""}\n\nManage email preferences or unsubscribe: ${settings}`,
   };
 }

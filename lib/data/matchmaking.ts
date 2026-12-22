@@ -79,7 +79,10 @@ export async function generateProfileBio(input: {
   currentBio?: string;
   mode?: "draft" | "polish" | "shorten";
 }) {
-  return postAiJson<{ bio: string }>("/api/ai/bio", input);
+  return postAiJson<{ bio: string }>("/api/ai/bio", {
+    track: input.track, cohort: input.cohort, currentBio: input.currentBio, mode: input.mode,
+    organizations: input.organizations?.slice(0, 12).map(({ position }) => ({ position })),
+  });
 }
 
 export async function parseDirectorySearch(input: {
@@ -96,11 +99,13 @@ export async function parseDirectorySearch(input: {
     track: string;
     status: string;
     explanation: string;
-  }>("/api/ai/directory-search", input);
+  }>("/api/ai/directory-search", { query: input.query });
 }
 
 export async function listMatchmakingHistory(limit = 8) {
   const supabase = getSupabaseBrowserClient();
+  const { data: { user } } = await supabase.auth.getUser();
+  if (!user) throw new Error("Sign in required");
   const { data, error } = await supabase
     .from("matchmaking_requests")
     .select(
@@ -111,6 +116,7 @@ export async function listMatchmakingHistory(limit = 8) {
          group:conversations!matchmaking_items_matched_group_id_fkey(id, name, description, interests)
        )`
     )
+    .eq("user_id", user.id)
     .order("created_at", { ascending: false })
     .limit(limit);
   if (error) throw error;

@@ -155,7 +155,6 @@ function AddPersonalInfo({
   districts: ResidentDistrict[];
   countries: Country[];
   onSuccess: (result: {
-    inviteLink: string | null;
     emailSent: boolean;
     emailError: string | null;
     email: string;
@@ -454,7 +453,6 @@ function AddPersonalInfo({
       setUserId(res.user.id);
       setSuccess("Member profile created successfully!");
       onSuccess({
-        inviteLink: res.inviteLink ?? null,
         emailSent: res.emailSent,
         emailError: res.emailError,
         email: res.user.email,

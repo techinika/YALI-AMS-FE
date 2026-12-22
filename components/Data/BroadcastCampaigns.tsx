@@ -1,6 +1,6 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useMemo, useRef, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import dayjs from "dayjs";
 import relativeTime from "dayjs/plugin/relativeTime";
@@ -31,6 +31,7 @@ import {
 } from "@/lib/data/reference-admin";
 import {
   dispatchEmailQueueNow,
+  changeCampaign,
   getEmailQueueSummary,
   listBroadcastCampaigns,
   listEmailQueue,
@@ -137,16 +138,25 @@ export default function BroadcastCampaigns() {
     }
   };
 
+  const campaignRequest = useRef<{ content: string; id: string } | null>(null);
+  const change = useMutation({
+    mutationFn: (edit: { id: string; due: string | null; title?: string; message?: string }) => changeCampaign(edit.id, edit.due, edit.title, edit.message),
+    onSuccess: refreshQueueAndCampaigns,
+    onError: () => toastError("Could not change this schedule. Refresh and try again."),
+  });
   const broadcastMutation = useMutation({
     mutationFn: () => {
       let scheduledIso: string | null = null;
       if (scheduleMode === "later") {
         if (!scheduledAt) throw new Error("Choose a date and time for scheduled delivery.");
         const parsed = new Date(scheduledAt);
-        if (Number.isNaN(parsed.getTime())) throw new Error("Invalid schedule date/time.");
+        if (!(parsed.getTime() > Date.now())) throw new Error("Choose a date and time in the future.");
         scheduledIso = parsed.toISOString();
       }
+      const content = JSON.stringify([title, selectedTemplateUsage, message, linkIds, sendInApp, sendEmail, scheduledIso, cohortId, trackId, memberStatus, onlyIncomplete]);
+      if (campaignRequest.current?.content !== content) campaignRequest.current = { content, id: crypto.randomUUID() };
       return sendBroadcastCampaign({
+        requestId: campaignRequest.current.id,
         title: title.trim(),
         templateUsage: selectedTemplateUsage || null,
         message: message.trim(),
@@ -168,7 +178,7 @@ export default function BroadcastCampaigns() {
       if (res.inAppSent > 0) parts.push(`${res.inAppSent} in-app sent`);
       if (res.emailsQueued > 0) parts.push(`${res.emailsQueued} emails queued`);
       if (res.emailsSkipped > 0) parts.push(`${res.emailsSkipped} opted out/skipped`);
-      if (res.dispatch?.sent) parts.push(`${res.dispatch.sent} delivered immediately`);
+      campaignRequest.current = null;
       toastSuccess(`Announcement processed: ${parts.join(" · ")}.`);
       setTitle("");
     },
@@ -187,7 +197,7 @@ export default function BroadcastCampaigns() {
         return;
       }
       toastSuccess(
-        `Queue run finished: ${res.sent} sent · ${res.skipped} skipped · ${res.failed} failed${
+        `Queue run finished: ${res.sent} accepted · ${res.deferred} deferred · ${res.skipped} skipped · ${res.failed} failed${
           res.remindersQueued > 0 ? ` · ${res.remindersQueued} new reminder(s) queued` : ""
         }.`
       );
@@ -199,9 +209,10 @@ export default function BroadcastCampaigns() {
 
   const retryMutation = useMutation({
     mutationFn: (id: string) => retryEmailQueueItem(id),
-    onSuccess: async () => {
+    onSuccess: async (result) => {
       await refreshQueueAndCampaigns();
-      toastSuccess("Email item requeued.");
+      if (result.dispatch?.failed || result.dispatch?.skipped) toastError("Email not accepted. Review the queue status.");
+      else toastSuccess(result.dispatch?.sent ? "Email accepted for delivery." : "Email item requeued.");
     },
     onError: (err: Error) => {
       toastError(err.message || "Could not retry email.");
@@ -260,13 +271,14 @@ export default function BroadcastCampaigns() {
           </div>
         </div>
 
-        <div className="grid grid-cols-2 sm:grid-cols-5 gap-3 border-t border-border pt-4">
+        <div className="grid grid-cols-2 sm:grid-cols-6 gap-3 border-t border-border pt-4">
           {[
             { label: "Due now", value: queueSummary?.due_now_count ?? 0, tone: "text-primary" },
             { label: "Pending total", value: queueSummary?.pending_count ?? 0, tone: "text-foreground" },
-            { label: "Sent", value: queueSummary?.sent_count ?? 0, tone: "text-emerald-700" },
+            { label: "Accepted", value: queueSummary?.sent_count ?? 0, tone: "text-emerald-700" },
             { label: "Failed", value: queueSummary?.failed_count ?? 0, tone: "text-red-700" },
-            { label: "Skipped (opted out)", value: queueSummary?.skipped_count ?? 0, tone: "text-muted-foreground" },
+            { label: "Skipped", value: queueSummary?.skipped_count ?? 0, tone: "text-muted-foreground" },
+            { label: "Processing", value: queueSummary?.processing_count ?? 0, tone: "text-muted-foreground" },
           ].map((stat) => (
             <div key={stat.label} className="rounded-lg border border-border bg-background px-3.5 py-2.5">
               <p className="text-xs text-muted-foreground">{stat.label}</p>
@@ -671,6 +683,24 @@ export default function BroadcastCampaigns() {
                       .filter(Boolean)
                       .join(" & ")}
                   </p>
+                  {c.cancelled_at ? <p className="text-xs">Cancelled</p> : !c.published_at && (
+                    <details className="text-xs">
+                    <summary className="cursor-pointer">Scheduled {dayjs(c.scheduled_for).format("MMM D, YYYY HH:mm")} · Edit or cancel</summary>
+                    <form className="flex flex-wrap items-center gap-3 text-xs pt-3" onSubmit={event => {
+                      event.preventDefault();
+                      const values = new FormData(event.currentTarget);
+                      const date = new Date(String(values.get("due")));
+                      if (!(date.getTime() > Date.now())) return toastError("Choose a future time.");
+                      change.mutate({ id: c.id, due: date.toISOString(), title: String(values.get("title")), message: String(values.get("message")) });
+                    }}>
+                      <input aria-label="Campaign title" name="title" className="w-full rounded border p-2" defaultValue={c.title} required maxLength={160} />
+                      <textarea aria-label="Campaign content (HTML supported)" name="message" className="w-full rounded border p-2" defaultValue={c.message} required maxLength={20000} />
+                      <input aria-label={`Schedule for ${c.title}`} name="due" type="datetime-local" required defaultValue={dayjs(c.scheduled_for).format("YYYY-MM-DDTHH:mm")} />
+                      <button className="text-primary" disabled={change.isPending}>Save changes</button>
+                      <button className="text-red-700" type="button" disabled={change.isPending} onClick={() => change.mutate({ id: c.id, due: null })}>Cancel campaign</button>
+                    </form>
+                    </details>
+                  )}
                 </li>
               ))}
             </ul>
@@ -738,7 +768,7 @@ export default function BroadcastCampaigns() {
                       </td>
                       <td className="px-4 py-2.5">
                         <span className={`capitalize ${statusLabelClass(item.status)}`}>
-                          {item.status}
+                          {item.delivery_state || (item.status === "sent" ? "accepted" : item.status)}
                         </span>
                         {item.last_error && (
                           <p

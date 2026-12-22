@@ -98,7 +98,11 @@ set
     else p.embedding
   end,
   search_text = public.profiles_compute_search_text(p)
-where p.search_text is distinct from public.profiles_compute_search_text(p);
+-- The matching migration backfills these rows with email notifications paused
+-- when an existing SQL Editor installation already has communications.
+where not exists (select 1 from pg_trigger
+  where tgrelid='public.profiles'::regclass and tgname='member_communication')
+  and p.search_text is distinct from public.profiles_compute_search_text(p);
 
 -- 3. Persisted group embeddings + HNSW cosine index + match RPC.
 alter table public.conversations

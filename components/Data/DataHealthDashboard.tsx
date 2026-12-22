@@ -16,6 +16,7 @@ import {
   listSectorDistribution,
   listTrackDistribution,
   sendProfileNudges,
+  dailyAiUsage,
 } from "@/lib/data/campaigns-health";
 
 dayjs.extend(relativeTime);
@@ -30,6 +31,7 @@ function pct(part: number, total: number): number {
 export default function DataHealthDashboard() {
   const qc = useQueryClient();
   const [missingField, setMissingField] = useState<MissingFilter>("");
+  const usage = useQuery({ queryKey: ["admin", "ai-usage"], queryFn: dailyAiUsage, refetchInterval: 60000 });
   const [cohortId, setCohortId] = useState<string>("");
   const [search, setSearch] = useState("");
   const [showAllSectors, setShowAllSectors] = useState(false);
@@ -157,6 +159,15 @@ export default function DataHealthDashboard() {
 
   return (
     <div className="space-y-6">
+      <section className="space-y-2 rounded-xl border border-border bg-card p-5 text-sm" aria-label="AI usage">
+        <h3 className="font-semibold">AI usage today (UTC)</h3>
+        {usage.isError ? <p>Usage temporarily unavailable.</p> : usage.isLoading ? <p>Loading usage…</p> : !usage.data?.length ? <p>No provider calls recorded.</p> : usage.data.map(row => (
+          <p key={`${row.provider}/${row.model}/${row.kind}`} className="flex flex-wrap justify-between gap-2 text-xs text-muted-foreground">
+            <span>{row.provider} · {row.model} · {row.kind}</span>
+            <span>{row.calls} requests · {row.input_tokens} input / {row.output_tokens} output tokens reported</span>
+          </p>
+        ))}
+      </section>
       {/* Completeness Overview */}
       <section aria-label="Profile completeness overview" className="space-y-4">
         {healthError ? (

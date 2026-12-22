@@ -1,6 +1,9 @@
 import { getSupabaseBrowserClient } from "./client";
 
 export type EmailPreferences = {
+  matching_enabled: boolean;
+  ai_topics_enabled: boolean;
+  email_account_enabled: boolean;
   email_reminders_enabled: boolean;
   email_announcements_enabled: boolean;
 };
@@ -15,6 +18,7 @@ export type EmailQueueSummary = {
 };
 
 export type EmailQueueItem = {
+  delivery_state: string | null;
   id: string;
   recipient_id: string | null;
   recipient_email: string;
@@ -34,6 +38,8 @@ export type EmailQueueItem = {
 };
 
 export type BroadcastCampaignRow = {
+  published_at: string | null;
+  cancelled_at: string | null;
   id: string;
   title: string;
   template_usage: string | null;
@@ -127,20 +133,18 @@ async function invokeAdminMembers<T>(body: Record<string, unknown>): Promise<T> 
   return result;
 }
 
+const preferenceFields = "email_reminders_enabled,email_announcements_enabled,email_account_enabled,matching_enabled,ai_topics_enabled";
 export async function getMyEmailPreferences(): Promise<EmailPreferences> {
   const supabase = getSupabaseBrowserClient();
   const { data: auth } = await supabase.auth.getUser();
   if (!auth.user) throw new Error("You must be signed in.");
   const { data, error } = await supabase
     .from("profiles")
-    .select("email_reminders_enabled, email_announcements_enabled")
+    .select(preferenceFields)
     .eq("id", auth.user.id)
     .single();
   if (error) throw error;
-  return {
-    email_reminders_enabled: data.email_reminders_enabled ?? true,
-    email_announcements_enabled: data.email_announcements_enabled ?? true,
-  };
+  return data;
 }
 
 export async function updateMyEmailPreferences(prefs: Partial<EmailPreferences>) {
@@ -151,7 +155,7 @@ export async function updateMyEmailPreferences(prefs: Partial<EmailPreferences>)
     .from("profiles")
     .update(prefs)
     .eq("id", auth.user.id)
-    .select("email_reminders_enabled, email_announcements_enabled")
+    .select(preferenceFields)
     .single();
   if (error) throw error;
   return data as EmailPreferences;
@@ -252,7 +256,7 @@ export async function listEmailQueue(limit = 50): Promise<EmailQueueItem[]> {
   const { data, error } = await supabase
     .from("email_queue")
     .select(
-      "id, recipient_id, recipient_email, recipient_name, category, template_usage, subject, body, link, campaign_id, status, attempts, last_error, scheduled_for, sent_at, created_at"
+      "id, recipient_id, recipient_email, recipient_name, category, template_usage, subject, body, link, campaign_id, status, delivery_state, attempts, last_error, scheduled_for, sent_at, created_at"
     )
     .order("created_at", { ascending: false })
     .limit(limit);
@@ -271,7 +275,19 @@ export async function listBroadcastCampaigns(limit = 20): Promise<BroadcastCampa
   return (data ?? []) as BroadcastCampaignRow[];
 }
 
+export async function changeCampaign(id: string, due: string | null, title?: string, message?: string) {
+  const { error } = await getSupabaseBrowserClient().rpc("change_campaign", { p_id: id, p_due: due, p_title: title, p_message: message });
+  if (error) throw error;
+}
+
+export async function dailyAiUsage() {
+  const { data, error } = await getSupabaseBrowserClient().from("ai_usage").select("*").eq("day", new Date().toISOString().slice(0, 10));
+  if (error) throw error;
+  return data;
+}
+
 export async function sendBroadcastCampaign(input: {
+  requestId: string;
   title: string;
   templateUsage?: string | null;
   message: string;
@@ -336,6 +352,7 @@ export async function dispatchEmailQueueNow(options?: {
 }) {
   return invokeAdminMembers<{
     remindersQueued: number;
+    deferred: number;
     claimed: number;
     sent: number;
     failed: number;

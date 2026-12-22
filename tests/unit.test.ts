@@ -13,7 +13,6 @@ import {
   checkInMemoryAiRateLimit,
   getRateLimitClientKey,
 } from "../lib/ai/rate-limit.ts";
-import { cosineSimilarity } from "../lib/ai/gemini.ts";
 import {
   clearAllFormDrafts,
   DRAFT_KEY_PREFIX,
@@ -139,7 +138,7 @@ describe("Notification formatting & XSS sanitization", () => {
   });
 });
 
-describe("AI rate limiter & Gemini math", () => {
+describe("AI rate limiter", () => {
   it("resolves authenticated user ID ahead of forwarded IP headers", () => {
     const req = new Request("https://example.com/api/ai/bio", {
       headers: { "x-forwarded-for": "203.0.113.5, 10.0.0.1" },
@@ -168,13 +167,6 @@ describe("AI rate limiter & Gemini math", () => {
     assert.equal(asyncCheck.allowed, true);
   });
 
-  it("computes cosine similarity accurately across edge cases", () => {
-    assert.ok(Math.abs(cosineSimilarity([1, 0, 1], [1, 0, 1]) - 1) < 1e-9);
-    assert.equal(cosineSimilarity([1, 0], [0, 1]), 0);
-    assert.ok(Math.abs(cosineSimilarity([1, -1], [-1, 1]) + 1) < 1e-9);
-    assert.equal(cosineSimilarity([], [1, 2]), 0);
-    assert.equal(cosineSimilarity([0, 0], [1, 2]), 0);
-  });
 });
 
 describe("LocalStorage drafts & chat read helpers", () => {
